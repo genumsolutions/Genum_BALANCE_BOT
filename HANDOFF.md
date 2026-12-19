@@ -1,0 +1,149 @@
+# Balance Bot (`Genum_BALANCE_BOT`) — handoff for the next agent
+
+Updated: 2026-12-19 (latest flash 17:16, FW 1.0.0)
+
+## Snapshot
+
+- New project built from `Genum_2WD1M_CAR_NEW` (4.0.4 source) for the **old
+  self-balance car hardware**. Renamed everywhere to **Balance Bot**.
+- **FW_VERSION = 1.0.0** (`Config.h`).
+- **AUTO mode** ported from the old `Genum_SELF_BALANCE_CAR` v1.2.6.
+- **Live modes:** `2WD1M` + `AUTO` (CAPS `AUTO:LIVE`, `2WD1M:LIVE`; all other
+  modes stay `CS`). The physical button walks LIVE modes only.
+- **Identity:** FW_NAME `Balance Bot`, FW_PROJECT `balancebot`, BT SPP
+  `Balance Bot`, AP `BalanceBot_WiFi` (192.168.245.1), mDNS `balance-bot.local`.
+- **No steering servo** on this hardware. `SERVO_PIN = -1`.
+- Flashed on **COM4**, board MAC **3c:e9:0e:41:d8:fc** (not the 2WD1M car,
+  which is 08:f9:e0:e3:75:58). App-only image at 0x10000.
+- Firmware contract `node tools/check-firmware-contract.mjs`: **0 failures**.
+  Web page JS harness `node tools/check-webpage-js.mjs`: PASS.
+- Repository: `genumsolutions/Genum_BALANCE_BOT` (fresh git history).
+- NOT touched: `Genum_2WD1M_CAR_NEW`, `Genum_SELF_BALANCE_CAR`, website, apps.
+
+## Hardware / pins (same as old self-balance)
+
+- Motors: ENA 25, IN1 16, IN2 17, IN3 18, IN4 19, ENB 26 (L298N).
+- MPU6050: SDA 21, SCL 22. OLED 1.3" SH1106: same I2C bus.
+- Mode button: GPIO 33, `INPUT_PULLUP`. Firmware now detects **any debounced
+  level change** (works for active-low to GND or active-high to 3V3).
+- No steering servo. No voltage divider defined.
+
+## Build and flash (local toolchain, Windows)
+
+`arduino-cli` is blocked by Smart App Control on this PC. Builds use the manual
+recipe (same as the 2WD1M repo):
+
+- `python .tmp/build_balance.py` from `E:/Project`:
+  copies `Genum_BALANCE_BOT/*.cpp|*.h` + the `.ino` into `.build/sketch/`,
+  recompiles 12 sketch translation units with the commands in
+  `.build/compile_commands.json`, links with `node .build/link-4.0.0.mjs`
+  (uses the prebuilt `.build/core/core.a` and `.build/libraries`), then
+  `esptool elf2image` makes `.build/Genum_BALANCE_BOT.ino.bin`.
+- `.build/` was cloned from the 2WD1M `.build` and renamed
+  (`.tmp/setup_balance_build.py`). It is gitignored; recreate it from the
+  2WD1M repo if it is lost.
+- Flash (app-only, never merged bin):
+  `esptool.exe --port COMx --baud 115200 write_flash 0x10000 .build/Genum_BALANCE_BOT.ino.bin`
+  (`flash-balance-bot.sh` does the same but has an interactive read prompt).
+- Serial monitor: `python .tmp/monitor_serial.py COMx 3600 .tmp/<log>.log`
+  (does not toggle DTR/RTS). Stop any monitor that holds the port before
+  flashing (`COMx` disappears while the port is open to esptool).
+
+## What was changed vs the 2WD1M base
+
+1. Rename of identity (headers, OLED, web page, workflow, flash script,
+   firmware contract filenames, `Readme.md` header).
+2. Ported AUTO code: `AutoControl.h/.cpp`, `TeleLog.h/.cpp` (ring buffer shrunk
+   to 8 entries), `ParamsStore` persisted params, `MotorControl::autoDrive()`,
+   AUTO branch in `ModeManager`, AUTO OLED dashboard in `Oled_1_3.cpp`,
+   MPU6050 init in setup, AUTO tokens (`Kp/Ki/Kd/OUT/OFF/SPD`, `PID:`,
+   `CAL:OFFSET`, `GET:PID`) and `TEL;...` telemetry to BT + Wi-Fi.
+3. MPU pins in `Config.h` (21/22), AUTO defaults
+   (`AUTO_FILTER_ALPHA 0.95`, `AUTO_TILT_LIMIT_DEG 60`, `INTEGRAL_LIMIT 100`,
+   `AUTO_PERSIST_INTERVAL_MS 5000`, `TELEMETRY_INTERVAL_MS 250`,
+   `MOTOR_BASE_FRAC 0.06`, `MAX_SOFT_DUTY_PERCENT 70`).
+4. `cycleMode()` walks LIVE modes only, wraps both ways (keeps the contract
+   gate pattern).
+5. `CAL:OFFSET` collision fixed: the PID-token intercept requires `=`/`:`
+   after Kp/Ki/Kd/OUT/OFF, so `CAL:OFFSET` reaches its handler.
+6. **Servo fully off:** `SERVO_PIN = -1`; `SteeringServo::begin()` uses
+   `if constexpr` (the old `#if` failed for a constexpr); `SERVO` commands are
+   consumed and ignored with no serial log.
+7. **Mode button:** old code only fired on level LOW and logged nothing. New
+   `checkSwitchPressed()` logs `[BTN] switch pin=33 idle=HIGH/LOW` once at
+   boot and `[BTN] switch pin=33 A->B` on each debounced change, then returns
+   a press. Still **not yet proven on hardware** (no press seen in any log).
+8. **Heap / reconnect:** Balance Bot runs about 2-3 kB lower than the 2WD1M car.
+   Free heap with both links offered is ~16.2 kB (was ~18.8 kB before the
+   AUTO persist task fix; ~14.4 kB with the 4096 B persist task stack).
+   - `STATUS_HEAP_FLOOR_BYTES` 20000 -> **12000** (was above the board's free
+     heap, so every status send was deferred up to 4 s and the app reconnect
+     failed; also stopped the 5 s `LOW-HEAP` log/crash-event spam).
+   - `PERSIST_TASK_STACK` 4096 -> 2560, `PERSIST_QUEUE_LEN` 8 -> 4.
+   - `TELE_BUF_LEN` 64 -> 8.
+9. AUTO fall log (`[AUTO][FALL] Immediate stop`) rate-limited to 1/s (was
+   every loop while lying over).
+10. CI workflow artifact name `2WD1M-firmware-` -> `BalanceBot-firmware-`;
+    `tools/*.mjs` and `tools/flash-clean.sh` refer to `Genum_BALANCE_BOT.ino`.
+11. New files: `HANDOFF.md` (this), `DEVICE-TEST-GUIDE.md`.
+
+## Verified on hardware so far (tethered, serial logs in `E:/Project/.tmp/serial-balance-100*.log`)
+
+- First flash (4.0.4 base) booted, commands worked over BT and AUTO ran/telemetry
+  printed; found the button never fired and the heap floor deferred status.
+- 1.0.0 boot log: `FW_VERSION=1.0.0`, `MPU6050 init: OK`,
+  `[BTN] switch pin=33 idle=HIGH`, no `[SERVO]` line, no `LOW-HEAP`/defer line,
+  both-links free heap 16.1-16.2 kB.
+- Board keeps persisted state in NVS: at last flash it restored
+  `AUTONOMOUS`, speed 245, maxSpeedCap 250, ramp 1,
+  `Kp=49.90 Ki=0.77 Kd=3.50 Off=0.05`. **Because AUTO is restored, the bot
+  tries to balance at power-on** — hold it upright or switch to 2WD1M first.
+
+## Not verified yet (needs owner hands; see DEVICE-TEST-GUIDE.md)
+
+1. **Mode button press**: must show `[BTN] switch pin=33 HIGH->LOW` (or
+   `LOW->HIGH`) and `[MODE] cycle button -> 2WD1M` / `AUTONOMOUS`, and the
+   OLED mode line must change. If the pin never moves, check the wire to GPIO
+   33 and GND; `idle=` tells the resting level. Pins were compared with the
+   old self-balance project and are identical.
+2. **Reconnect** over BT and Wi-Fi after a disconnect, without power cycle.
+   Expected serial: `[LINK] no live client - both methods open again`.
+3. 2WD1M drive/steer/trim/speed/STOP/failsafe on the phone app.
+4. AUTO on the real robot: tilt sign, motor direction, fall latch reset,
+   PID/offset set from app/remote, persistence after reboot, `GET:PID` reply.
+5. ESP remote + phone app end-to-end on this bot.
+6. PID tuning on the real robot.
+7. CI run of the new GitHub repo (Arduino CI — Genum_BALANCE_BOT).
+
+## Known issues / notes for the next agent
+
+- Heap is tight (~16 kB with both links, lower with a WS client). Keep static
+  buffers small. `STATUS_HEAP_FLOOR_BYTES` is 12000 on this board; do not raise
+  it above ~14000 or the defer loop comes back. `SCAN_HEAP_FLOOR_BYTES` is
+  65536 and `LINK_ADMISSION_FLOOR_BYTES` is 32000 (gates require
+  scan >= 2*status when status < 30000 and link > status).
+- `TeleLog` ring is only 8 entries and its boot dump is not called; AUTO
+  `tele_push` still writes into it.
+- The AUTO `run()` loop prints `[AUTO] ANG=...` every 200 ms and fall lines
+  1/s. Remove or lower those prints for long tests if serial noise matters.
+- At boot in AUTO the bot drives immediately if upright. If a future test needs
+  a safe boot, clear the boot state (NVS `botcfg` boot mode/speed) or switch
+  mode before power-off.
+- The old `Readme.md` body is inherited 2WD1M fleet documentation; only the
+  top header block is Balance Bot truth.
+- Tools `check-firmware-contract.mjs` / `check-webpage-js.mjs` / `mutate-gates.mjs`
+  were renamed to this sketch; they are the authoritative source gates.
+- Keys pasted in earlier chat still need rotation (GitHub PAT, Supabase
+  service-role, Expo token, Google client secret).
+
+## Milestones
+
+- [x] M1: New project copy, identity rename, AUTO code + hardware config ported,
+      protocol parity preserved, builds clean.
+- [x] M1.5: First hardware boot + fixes: version 1.0.0, servo off, button edge
+      detection + logs, heap floor/persist-task fix, fall-log rate limit.
+- [ ] M2: Flash + bench-verify 2WD1M + AUTO, OLED, MPU, button. (Flashing done;
+      button + app tests still pending — see DEVICE-TEST-GUIDE.md.)
+- [ ] M3: Verify ESP remote + phone app end-to-end.
+- [ ] M4: Tune PID / defaults on real hardware.
+- [x] M5: Repo created and pushed as `Genum_BALANCE_BOT`.
