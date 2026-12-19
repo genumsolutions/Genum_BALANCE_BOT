@@ -143,6 +143,7 @@ bool AutoControl::readRawAccelGyro(float &ax, float &ay, float &az, float &gx, f
   if (wire.endTransmission(false) != 0) return false;
   uint8_t buf[14];
   if (wire.requestFrom((int)MPU6050_ADDR, 14) != 14) return false;
+  esp_task_wdt_reset();
   for (int i = 0; i < 14; ++i) buf[i] = wire.read();
 
   int16_t rawAx = (int16_t)((buf[0] << 8) | buf[1]);
@@ -275,6 +276,10 @@ void AutoControl::run() {
   lastLoopUs_ = nowUs;
 
   // Quick raw read to get recent gyro for fall detection (non-blocking if fails)
+  // Yield first so the connection layer (WebSocket/HTTP/BT) stays responsive
+  // in AUTO mode — connections must be global and stable at all times.
+  yield();
+  esp_task_wdt_reset();
   float ax, ay, az, gx, gy, gz;
   bool haveRaw = false;
   if (imuInitialized_) {

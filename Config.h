@@ -90,7 +90,7 @@
 
 // text, dead NVS key constants, a duplicated include); no behaviour change.
 
-#define FW_VERSION "1.0.0"  // Balance Bot
+#define FW_VERSION "1.0.2"  // Balance Bot
 
 #define FW_VENDOR  "GENUM SOLUTIONS PVT. LTD."
 

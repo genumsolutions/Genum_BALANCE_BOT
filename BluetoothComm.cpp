@@ -328,7 +328,6 @@ bool BluetoothComm::begin() {
     txSinceAttach_ = false;
 
 
-    waitingForNewClient_ = false;
     attached_ = false;
 
 
@@ -633,7 +632,6 @@ bool BluetoothComm::restart() {
 
 
   attached_ = false;
-  waitingForNewClient_ = false;
 
 
   return true;
@@ -678,7 +676,6 @@ int BluetoothComm::read() {
     // successful write counted, so a link the app was actively driving could
 
 
-    waitingForNewClient_ = false;
     // still be declared stalled by a write-side hiccup.
 
 
@@ -703,27 +700,14 @@ size_t BluetoothComm::readBytes(char* buf, size_t len, unsigned long timeoutMs) 
   if (!buf || len == 0) return 0;
 
 
-  crashRtcMark("bt-read");
-
+    crashRtcMark("bt-read");
 
   size_t n = SerialBT.readBytes(buf, len);
-
-
   if (n > 0) {
-
-
     lastActivityMs = millis();
-
-
     lastProgressMs_ = millis();  // 2026-12-01: RX is liveness as well as TX
-
-
     buf[(n < len) ? n : len - 1] = '\0';
-
-
   }
-
-
   return n;
 
 
@@ -776,7 +760,6 @@ size_t BluetoothComm::write(const char* buf, size_t len) {
 
     lastProgressMs_ = millis();
 
-    waitingForNewClient_ = false;
 
     txSinceAttach_ = true;
 
@@ -948,7 +931,6 @@ bool BluetoothComm::connected() {
     attached_ = false;
 
 
-    waitingForNewClient_ = false;
     txSinceAttach_ = false;
 
 
@@ -959,20 +941,13 @@ bool BluetoothComm::connected() {
 
 
   if (!attached_) {
-  // After an explicit drop, do NOT report connected() true just because
-  // hasClient() still returns true (the old client is still in the BT stack).
-  // Only report connected() true when a NEW client sends data.
-  if (waitingForNewClient_) {
-    return false;
-  }
-
-
     // First sighting of THIS client: open the progress window here. A brand-new
 
 
     // client must not be judged against a timestamp from a previous session.
-
-
+    // Stall detection (sppWedged, 5 s) handles dead connections; no drop latch
+    // needed — it caused a deadlock where the car waited for data that never
+    // came because the car itself never sent STATE.
     attached_ = true;
 
 
@@ -1007,10 +982,7 @@ void BluetoothComm::markClientDropped() {
   lastProgressMs_ = millis();
 
 
-  // After a drop, do NOT report connected() true just because hasClient()
-  // still returns true (the old client is still in the BT stack). Only
-  // report connected() true when a NEW client sends data.
-  waitingForNewClient_ = true;
+  // Stall detection (sppWedged, 5 s) handles dead connections. No drop latch.
 
 
   TRANSPORT_POWER_EXIT_CRITICAL();

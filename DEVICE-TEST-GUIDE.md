@@ -1,4 +1,4 @@
-# Balance Bot 1.0.0 — Device Test Guide
+# Balance Bot 1.0.2 — Device Test Guide
 
 Hardware: old self-balance car (ESP32 + L298N + MPU6050 + 1.3" OLED).
 Pins: ENA 25, IN1 16, IN2 17, IN3 18, IN4 19, ENB 26, I2C SDA 21 / SCL 22,
@@ -19,12 +19,12 @@ Radios: BT SPP name `Balance Bot`, Wi-Fi AP `BalanceBot_WiFi`, mDNS `balance-bot
 
 | # | Check | Pass if |
 |---|---|---|
-| B1 | Boot log prints `FW_VERSION=1.0.0` | Yes |
+| B1 | Boot log prints `FW_VERSION=1.0.2` | Yes |
 | B2 | Boot log prints `MPU6050 init: OK` | Yes (if FAILED: check I2C 21/22 wiring) |
 | B3 | Boot log prints `[BTN] switch pin=33 idle=HIGH` (or LOW) | Yes |
 | B4 | No `[SERVO]` line at boot | Yes |
 | B5 | No `LOW-HEAP` line in the first 60 s, free heap about 16 kB or more | Yes |
-| B6 | OLED header shows `Balance Bot` and `v1.0.0`; mode starts in `2WD1M` | Yes |
+| B6 | OLED header shows `Balance Bot` and `v1.0.2`; mode starts in `2WD1M` | Yes |
 | B7 | Wi-Fi AP `BalanceBot_WiFi` is visible and BT `Balance Bot` is visible | Yes |
 
 ## 2. Mode toggle button

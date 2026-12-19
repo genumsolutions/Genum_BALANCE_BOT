@@ -1,15 +1,15 @@
 # Balance Bot (`Genum_BALANCE_BOT`) — handoff for the next agent
 
-Updated: 2026-12-19 (latest flash 17:16, FW 1.0.0)
+Updated: 2026-12-20 (FW 1.0.2)
 
 ## Snapshot
 
 - New project built from `Genum_2WD1M_CAR_NEW` (4.0.4 source) for the **old
   self-balance car hardware**. Renamed everywhere to **Balance Bot**.
-- **FW_VERSION = 1.0.0** (`Config.h`).
+- **FW_VERSION = 1.0.2** (`Config.h`).
 - **AUTO mode** ported from the old `Genum_SELF_BALANCE_CAR` v1.2.6.
 - **Live modes:** `2WD1M` + `AUTO` (CAPS `AUTO:LIVE`, `2WD1M:LIVE`; all other
-  modes stay `CS`). The physical button walks LIVE modes only.
+  modes stay `CS`). The physical button cycles through ALL modes.
 - **Identity:** FW_NAME `Balance Bot`, FW_PROJECT `balancebot`, BT SPP
   `Balance Bot`, AP `BalanceBot_WiFi` (192.168.245.1), mDNS `balance-bot.local`.
 - **No steering servo** on this hardware. `SERVO_PIN = -1`.
@@ -87,7 +87,28 @@ recipe (same as the 2WD1M repo):
     `tools/*.mjs` and `tools/flash-clean.sh` refer to `Genum_BALANCE_BOT.ino`.
 11. New files: `HANDOFF.md` (this), `DEVICE-TEST-GUIDE.md`.
 
-## Verified on hardware so far (tethered, serial logs in `E:/Project/.tmp/serial-balance-100*.log`)
+## 1.0.2 changes (built 2026-12-20 01:39, NOT flashed yet)
+
+- `BluetoothComm.h/.cpp`: removed the `waitingForNewClient_` drop latch. It
+  deadlocked the link after a disconnect (the bot waited for data that the
+  app never sent because the bot never sent STATE). Stall detection
+  (`sppWedged`, 5 s) still handles dead links.
+- `Genum_BALANCE_BOT.ino`: saved AUTO params (`botpid`) are loaded from NVS
+  at boot (`[BOOT] AUTO params loaded from NVS` / `[BOOT] No saved AUTO
+  params; using defaults`). Clean-slate mark 0x3012 -> 0x3013, so the board
+  wipes old NVS config once on this flash.
+- `Genum_BALANCE_BOT.ino` `checkSwitchPressed()`: non-blocking 5 ms debounce,
+  100 ms cooldown, first 1.5 s ignored (GPIO0 boot strap pin), first sample
+  sets the rest level (no false edge at power-on).
+- `AutoControl.cpp`: `yield()` + `esp_task_wdt_reset()` each `run()` pass
+  and after each IMU read, so BT/Wi-Fi/HTTP stay alive in AUTO and the task
+  watchdog does not fire.
+- `Readme.md`: rewritten for Balance Bot (inherited 2WD1M fleet text removed).
+- Build: `.build/Genum_BALANCE_BOT.ino.bin` 1,865,328 B,
+  sha256 `79a67e252fb9b8c7985489223ca3f82ebebf8a34da4f9a89deae2e7c4f858990`,
+  contains `1.0.2`. Contract check 0 failures, webpage JS PASS.
+
+## Verified on hardware so far (1.0.0 only; tethered, serial logs in `E:/Project/.tmp/serial-balance-100*.log`)
 
 - First flash (4.0.4 base) booted, commands worked over BT and AUTO ran/telemetry
   printed; found the button never fired and the heap floor deferred status.
@@ -129,8 +150,8 @@ recipe (same as the 2WD1M repo):
 - At boot in AUTO the bot drives immediately if upright. If a future test needs
   a safe boot, clear the boot state (NVS `botcfg` boot mode/speed) or switch
   mode before power-off.
-- The old `Readme.md` body is inherited 2WD1M fleet documentation; only the
-  top header block is Balance Bot truth.
+- `Readme.md` was rewritten for Balance Bot in 1.0.2; the inherited 2WD1M
+  fleet text is gone.
 - Tools `check-firmware-contract.mjs` / `check-webpage-js.mjs` / `mutate-gates.mjs`
   were renamed to this sketch; they are the authoritative source gates.
 - Keys pasted in earlier chat still need rotation (GitHub PAT, Supabase

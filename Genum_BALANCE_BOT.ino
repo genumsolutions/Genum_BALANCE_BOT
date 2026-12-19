@@ -13,6 +13,7 @@
 #include "OledDisplay.h"
 #include "ModeManager.h"
 #include "AutoControl.h"
+#include "ParamsStore.h"
 #include "WebServerComm.h"
 #include <Wire.h>
 #include "esp_task_wdt.h"
@@ -116,7 +117,7 @@ void setup() {
   {
     Preferences meta;
     if (meta.begin("botmeta", false)) {
-      constexpr uint32_t CLEAN_SLATE_MARK = 0x3012u;
+      constexpr uint32_t CLEAN_SLATE_MARK = 0x3013u;
       if (meta.getUInt("clean_slate", 0) != CLEAN_SLATE_MARK) {
         Preferences cfg;
         if (cfg.begin("botcfg", false)) {
@@ -452,6 +453,16 @@ void setup() {
     bool mpuOk = modeManager.getAutoControl()->beginSensors(Wire);
     Serial.print("MPU6050 init: ");
     Serial.println(mpuOk ? "OK" : "FAILED");
+    // Load persisted AUTO params on boot so AUTO mode starts without waiting
+    // for a CFG command from the app/remote. Connections must be global and
+    // stable in all modes at all times.
+    PersistedParams persisted;
+    if (paramsLoad(persisted)) {
+      modeManager.getAutoControl()->applyReceivedTelemetry(persisted);
+      Serial.println("[BOOT] AUTO params loaded from NVS");
+    } else {
+      Serial.println("[BOOT] No saved AUTO params; using defaults");
+    }
   }
   // U-96 + 3.0.7 power budget: the servo and the H-bridge are both deferred
   // past radio bring-up. The servo attaches after the Wi-Fi/BT spike settles,
@@ -468,22 +479,41 @@ void setup() {
 static bool checkSwitchPressed() {
   static unsigned long lastTrigger = 0;
   static int lastState[2] = { HIGH, HIGH };
-  if (millis() - lastTrigger < 200) return false;
+  static unsigned long debounceStart[2] = { 0, 0 };
+  static bool armed[2] = { false, false };
+  // Ignore the first 1.5 s: GPIO0 (BOOT pin, SWITCH_PIN_ALT) is a boot strap
+  // pin and can read LOW briefly at power-on, which used to fire a false
+  // mode cycle and leave the bot in a stub mode instead of 2WD1M.
+  if (millis() < 1500) return false;
+  // Shorter cooldown + non-blocking debounce so the button feels lighter.
+  if (millis() - lastTrigger < 100) return false;
 
   const int pins[2] = { SWITCH_PIN, SWITCH_PIN_ALT };
   for (int k = 0; k < 2; k++) {
     int cur = digitalRead(pins[k]);
+    if (!armed[k]) {
+      // First sample defines the rest state; no edge on power-on.
+      lastState[k] = cur;
+      armed[k] = true;
+      continue;
+    }
     if (cur == LOW && lastState[k] == HIGH) {
-      // debounce
-      delay(5);
-      if (digitalRead(pins[k]) == LOW) {
-        lastState[k] = LOW;
-        lastTrigger = millis();
-        Serial.print("[BTN] switch pin=");
-        Serial.print(pins[k]);
-        Serial.println(" HIGH->LOW");
-        return true;
-      }
+      // Falling edge: start debounce timer.
+      debounceStart[k] = millis();
+    }
+    if (debounceStart[k] != 0 && cur == LOW &&
+        millis() - debounceStart[k] >= 5) {
+      // Debounce window elapsed and still LOW — accept the press.
+      lastState[k] = LOW;
+      lastTrigger = millis();
+      debounceStart[k] = 0;
+      Serial.print("[BTN] switch pin=");
+      Serial.print(pins[k]);
+      Serial.println(" HIGH->LOW");
+      return true;
+    }
+    if (cur == HIGH) {
+      debounceStart[k] = 0;
     }
     lastState[k] = cur;
   }
