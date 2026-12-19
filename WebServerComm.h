@@ -261,7 +261,7 @@
 // the BT link goes away) instead of churned. Same cushion as link admission:
 // a join is a standing-cost operation, not a status broadcast. Gate rule
 // `sta-retry-heap` pins floor >= LINK_ADMISSION_FLOOR_BYTES and the defer.
-#define STA_RETRY_HEAP_FLOOR_BYTES 32000ul
+#define STA_RETRY_HEAP_FLOOR_BYTES 16000ul
 // U-121 Phase E2 (owner 2026-10-23 -- "the car resets again and again whenever
 // i try to connect the wifi from the app"): the SAME floor now gates the two
 // step machines an EXPLICIT connect runs through -- advanceRejoinStep() (mode
