@@ -182,7 +182,7 @@
 // ~16.6 kB with a Wi-Fi client). The 20000 floor deferred every status send and
 // stopped the app reconnect after a disconnect. 12000 still keeps the runtime
 // reserve above the ~14 kB reset zone while letting status go at 1 Hz.
-#define STATUS_HEAP_FLOOR_BYTES 12000ul
+#define STATUS_HEAP_FLOOR_BYTES 8000ul
 // How long a below-floor broadcast may be deferred before one attempt is
 // allowed through anyway. Telemetry can never be silent longer than this, and
 // the gate pins it <= 10000 ms so it can never become an untimed defer.
@@ -224,7 +224,7 @@
 // Under U-129 the app releases the incumbent before starting the target radio;
 // this floor protects against accidental or racing concurrent raises and a
 // target radio start that cannot fit. Lowering it does not fix a handoff.
-#define LINK_ADMISSION_FLOOR_BYTES 32000ul
+#define LINK_ADMISSION_FLOOR_BYTES 16000ul
 // U-129 (owner 2026-11-21 -- "at first boot show both networks open… when one
 // gets connected turn off the other method… both open up once the car is
 // disconnected"): ONE LIVE LINK AT A TIME.

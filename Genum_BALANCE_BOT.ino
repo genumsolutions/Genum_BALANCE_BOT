@@ -467,17 +467,25 @@ void setup() {
 
 static bool checkSwitchPressed() {
   static unsigned long lastTrigger = 0;
-  if (millis() - lastTrigger < 400) return false;
+  static int lastState[2] = { HIGH, HIGH };
+  if (millis() - lastTrigger < 200) return false;
 
   const int pins[2] = { SWITCH_PIN, SWITCH_PIN_ALT };
   for (int k = 0; k < 2; k++) {
-    if (digitalRead(pins[k]) == LOW) {
-      lastTrigger = millis();
-      Serial.print("[BTN] switch pin=");
-      Serial.print(pins[k]);
-      Serial.println(" HIGH->LOW");
-      return true;
+    int cur = digitalRead(pins[k]);
+    if (cur == LOW && lastState[k] == HIGH) {
+      // debounce
+      delay(5);
+      if (digitalRead(pins[k]) == LOW) {
+        lastState[k] = LOW;
+        lastTrigger = millis();
+        Serial.print("[BTN] switch pin=");
+        Serial.print(pins[k]);
+        Serial.println(" HIGH->LOW");
+        return true;
+      }
     }
+    lastState[k] = cur;
   }
   return false;
 }
