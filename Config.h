@@ -268,7 +268,7 @@ enum class BoardType : uint8_t { ESP32 };
 
 enum class MotorDriver : uint8_t { L298N };
 
-enum class CommType : uint8_t { BLUETOOTH, WIFI, WEBSERVER, WEBCLIENT };
+enum class CommType : uint8_t { BLUETOOTH, WIFI };
 
 enum class OledSize : uint8_t { OLED_1_3 };
 
