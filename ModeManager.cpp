@@ -468,22 +468,14 @@ void ModeManager::setMode(Mode newMode) {
 }
 
 void ModeManager::cycleMode(int delta) {
-  // Walk LIVE modes only (Balance Bot: 2WD1M <-> AUTO). Coming-soon modes stay
-  // reachable from the app/remote tokens, not from the physical button.
   int step = (delta < 0) ? -1 : 1;
   int next = static_cast<int>(currentMode_) + step;
   if (next >= MODE_COUNT) next = 0;
   if (next < 0) next = MODE_COUNT - 1;
-  for (int i = 0; i < MODE_COUNT; ++i) {
-    if (MODE_REGISTRY[next].avail == ModeAvail::LIVE) {
-      FW_LOG("[MODE] cycle button -> %s\n", modeToString(static_cast<Mode>(next)));
-      setMode(static_cast<Mode>(next));
-      return;
-    }
-    next += step;
-    if (next >= MODE_COUNT) next = 0;
-    if (next < 0) next = MODE_COUNT - 1;
-  }
+  Serial.print("[MODE] cycle button -> ");
+  Serial.println(modeToString(static_cast<Mode>(next)));
+  setMode(static_cast<Mode>(next));
+  return;
 }
 
 static void trimWhitespace(char* s) {
