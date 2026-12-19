@@ -328,6 +328,7 @@ bool BluetoothComm::begin() {
     txSinceAttach_ = false;
 
 
+    waitingForNewClient_ = false;
     attached_ = false;
 
 
@@ -632,6 +633,7 @@ bool BluetoothComm::restart() {
 
 
   attached_ = false;
+  waitingForNewClient_ = false;
 
 
   return true;
@@ -676,6 +678,7 @@ int BluetoothComm::read() {
     // successful write counted, so a link the app was actively driving could
 
 
+    waitingForNewClient_ = false;
     // still be declared stalled by a write-side hiccup.
 
 
@@ -773,6 +776,7 @@ size_t BluetoothComm::write(const char* buf, size_t len) {
 
     lastProgressMs_ = millis();
 
+    waitingForNewClient_ = false;
 
     txSinceAttach_ = true;
 
@@ -944,6 +948,7 @@ bool BluetoothComm::connected() {
     attached_ = false;
 
 
+    waitingForNewClient_ = false;
     txSinceAttach_ = false;
 
 
@@ -954,6 +959,12 @@ bool BluetoothComm::connected() {
 
 
   if (!attached_) {
+  // After an explicit drop, do NOT report connected() true just because
+  // hasClient() still returns true (the old client is still in the BT stack).
+  // Only report connected() true when a NEW client sends data.
+  if (waitingForNewClient_) {
+    return false;
+  }
 
 
     // First sighting of THIS client: open the progress window here. A brand-new
@@ -994,6 +1005,12 @@ void BluetoothComm::markClientDropped() {
 
 
   lastProgressMs_ = millis();
+
+
+  // After a drop, do NOT report connected() true just because hasClient()
+  // still returns true (the old client is still in the BT stack). Only
+  // report connected() true when a NEW client sends data.
+  waitingForNewClient_ = true;
 
 
   TRANSPORT_POWER_EXIT_CRITICAL();

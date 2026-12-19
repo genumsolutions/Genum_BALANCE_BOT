@@ -1484,11 +1484,15 @@ void ModeManager::applyBootState() {
     // the refit testbed — would boot the car into a COMING SOON frame; keep
     // 4WD4M instead.
     if (bootMode < MODE_COUNT &&
-        registryFor(static_cast<Mode>(bootMode)).avail == ModeAvail::LIVE) {
+        registryFor(static_cast<Mode>(bootMode)).avail == ModeAvail::LIVE &&
+        static_cast<Mode>(bootMode) != Mode::AUTO) {
+      // Balance Bot: never auto-boot into AUTO (motors drive at power-on while
+      // the bot may be lying over, and the AUTO loop starves link handling).
+      // Start in 2WD1M; the user switches to AUTO from the app/remote.
       currentMode_ = static_cast<Mode>(bootMode);
-      // T-41 (round-3): level-1 so reboot-restore is visible on the flash
-      // session.
       FW_LOG("[BOOT] Restored mode=%s\n", modeToString(currentMode_));
+    } else if (bootMode < MODE_COUNT && static_cast<Mode>(bootMode) == Mode::AUTO) {
+      FW_LOG("[BOOT] Restored mode=AUTO ignored - starting in 2WD1M.\n");
     } else if (bootMode < MODE_COUNT) {
       // Reachable whenever the stored mode is a valid registry row that is not
       // LIVE (WIP/CS) — the case the branch above used to swallow.

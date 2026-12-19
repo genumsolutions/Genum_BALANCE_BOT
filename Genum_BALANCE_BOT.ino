@@ -252,6 +252,7 @@ void setup() {
   oled.begin();
 
   pinMode(SWITCH_PIN, INPUT_PULLUP);
+  pinMode(SWITCH_PIN_ALT, INPUT_PULLUP);
   delay(80);  // let supply settle after OLED init
 
   webServerComm.init();
@@ -465,34 +466,19 @@ void setup() {
 }
 
 static bool checkSwitchPressed() {
-  // Balance Bot: the physical mode button can be wired active-low (to GND) or
-  // active-high (to 3V3). Any debounced level CHANGE on SWITCH_PIN counts as a
-  // press, so both wirings work. The first reading is only the idle state.
-  static bool initialized = false;
-  static int lastReading = HIGH;
-  static int stableState = HIGH;
-  static unsigned long lastDebounce = 0;
-  int reading = digitalRead(SWITCH_PIN);
-  if (!initialized) {
-    initialized = true;
-    lastReading = reading;
-    stableState = reading;
-    lastDebounce = millis();
-    Serial.printf("[BTN] switch pin=%d idle=%s\n", SWITCH_PIN, reading == LOW ? "LOW" : "HIGH");
-    return false;
-  }
-  if (reading != lastReading) lastDebounce = millis();
-  if ((millis() - lastDebounce) > SWITCH_DEBOUNCE_MS) {
-    if (reading != stableState) {
-      int prev = stableState;
-      stableState = reading;
-      lastReading = reading;
-      Serial.printf("[BTN] switch pin=%d %s->%s\n", SWITCH_PIN,
-                    prev == LOW ? "LOW" : "HIGH", stableState == LOW ? "LOW" : "HIGH");
+  static unsigned long lastTrigger = 0;
+  if (millis() - lastTrigger < 400) return false;
+
+  const int pins[2] = { SWITCH_PIN, SWITCH_PIN_ALT };
+  for (int k = 0; k < 2; k++) {
+    if (digitalRead(pins[k]) == LOW) {
+      lastTrigger = millis();
+      Serial.print("[BTN] switch pin=");
+      Serial.print(pins[k]);
+      Serial.println(" HIGH->LOW");
       return true;
     }
   }
-  lastReading = reading;
   return false;
 }
 
@@ -702,6 +688,7 @@ void loop() {
   // handleCommand() — mode tokens, REQ_STATE/STATE, SPD/SPD0, F/B/L/R/S.
   crashRtcMark("cmd");
   modeManager.run();
+  esp_task_wdt_reset();
 
   ModeManager::Mode current = modeManager.getMode();
   if (current != lastMode) {

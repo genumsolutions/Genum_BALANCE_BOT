@@ -402,7 +402,10 @@ constexpr unsigned long BT_HARD_RESTART_MS = 120000u;
 
 // earlier 6 s window declared healthy sockets dead on a slow radio pass.
 
-constexpr unsigned long BT_SPP_STALL_MS = 30000u;
+// Balance Bot: lowered from 30000 to 5000 so a dropped client is declared
+// down (and the parked link reopens) within 5 s instead of 30 s. The app
+// sends REQ_STATE every 2 s, so 5 s is safe.
+constexpr unsigned long BT_SPP_STALL_MS = 5000u;
 
 
 
@@ -525,6 +528,10 @@ constexpr uint32_t STATE_INTERVAL_MS = 1500u;
 // ===== Switch pin and debounce =====
 
 constexpr int SWITCH_PIN = 33;
+// Balance Bot: GPIO 33 button is dead on this board (never changes level).
+// GPIO 0 is the onboard BOOT button (wired to GND) used as a fallback mode
+// toggle. Do not hold GPIO 0 at power-on (download mode).
+constexpr int SWITCH_PIN_ALT = 0;
 
 constexpr unsigned long SWITCH_DEBOUNCE_MS = 50u;
 
