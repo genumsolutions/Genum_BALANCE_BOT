@@ -293,6 +293,15 @@ void setup() {
       webServerComm.markClientDropped();
       btComm.markClientDropped();
 
+      // A Bluetooth disconnect request: release the BT stack BEFORE bringing
+      // the Wi-Fi radio back. Bringing Wi-Fi up while BT still holds its ~100 kB
+      // stack dropped free heap to ~13 kB and froze/restarted the car.
+      const bool droppingBt = strcmp(cmd, "LINK;DROP;BT") == 0;
+      if (droppingBt && btUp && btComm.connected()) {
+        btComm.stop();
+        btUp = false;
+      }
+
       // 2026-12-17 (4WD4M 3.0.23 parity): the app asked for the drop, so the
       // ownership park ends NOW - no stale parked flag may keep the other
       // transport down after a handover.
@@ -300,14 +309,14 @@ void setup() {
       wifiParked = false;
       webServerComm.setOtherLinkParked(false);
       linkIdleSinceMs = 0;
-      // The app closes Bluetooth and dials the WS ~350 ms later: bring the
-      // hotspot + page back NOW, not after the idle hold (4WD4M 3.0.17).
-      // radioOnAfterBt() also brings the radio back when a Bluetooth session
-      // powered it down; resumeAP() covers the plain park.
-      webServerComm.radioOnAfterBt();
-      webServerComm.radioDown_ = false;
-      webServerComm.resumeAP();
-      webServerComm.restoreServingAfterBt();
+      // Bring the hotspot + page back when no Bluetooth client still owns the
+      // link; otherwise the arbitrate pass restores it after the BT drop.
+      if (!btUp || !btComm.connected()) {
+        webServerComm.radioOnAfterBt();
+        webServerComm.radioDown_ = false;
+        webServerComm.resumeAP();
+        webServerComm.restoreServingAfterBt();
+      }
       modeManager.onLinkLost();
       modeManager.queueReply("LINK;DROPPED");
       modeManager.sendState();
@@ -679,13 +688,13 @@ static void arbitrateLinkOwnership() {
   // Nothing is live. Both methods are already offered unless one is parked; a
   // parked one re-opens only after the hold, so a one-second drop does not churn
   // the sibling radio.
-  if (!btParked && !wifiParked) return;
+  if (!btParked && !wifiParked && !webServerComm.radioDown()) return;
   if (linkIdleSinceMs == 0) {
     linkIdleSinceMs = now;
     return;
   }
   if (now - linkIdleSinceMs < LINK_OWNER_HOLD_MS) return;
-  if (wifiParked) {
+  if (wifiParked || webServerComm.radioDown()) {
     webServerComm.radioOnAfterBt();
     wifiParked = false;
   }

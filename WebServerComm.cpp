@@ -2553,8 +2553,18 @@ void WebServerComm::radioOnAfterBt() {
   if (!radioDown_) return;
   radioDown_ = false;
   if (!wifiEnabled_) return;
+  // One driver bring-up only: mode() + startOwnAP() once, then reopen the
+  // HTTP/WS servers directly. Calling resumeAP() here used to run mode() and
+  // startOwnAP() a SECOND time, collapsing heap and freezing/restarting the car.
   WiFi.mode(WIFI_AP_STA);
   startOwnAP();
+  apSuspended_ = false;
+  lastApRetryMs_ = millis() - AP_RETRY_INTERVAL_MS;
+  if (!serverRunning) {
+    server.begin();
+    serverRunning = true;
+    ws.begin();
+  }
   // The router lease was dropped with the radio. Restart the owed rejoin run
   // from a clean backoff through the normal step machine (it ends in
   // WiFi.begin(storedSsid_, storedPass_)), never a bare WiFi.begin(): the
@@ -2568,7 +2578,6 @@ void WebServerComm::radioOnAfterBt() {
     startedAsAP = true;
     WiFi.begin();
   }
-  resumeAP();
   Serial.printf("[LINK] Wi-Fi radio ON - both methods offered (free=%u)\n",
                 static_cast<unsigned>(ESP.getFreeHeap()));
 }
