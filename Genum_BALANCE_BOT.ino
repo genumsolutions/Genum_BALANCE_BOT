@@ -437,6 +437,9 @@ void setup() {
   // Armed BEFORE Bluetooth: the first join attempt needs the ~100 kB the
   // classic BT stack would otherwise take. Starting BT mid-join drops the
   // heap below the 32 kB STA floor and the association aborts on core 0.
+  // 2026-12-21: armBootAutoJoin() itself now skips the hop while Bluetooth is
+  // enabled - AP + STA + BT together starved the heap (22 kB), the hotspot
+  // associated without DHCP, and SPP pairing stalled.
   if (wifiEnabledAtBoot) webServerComm.armBootAutoJoin();
 
   // U-110 (owner 2026-10-14): bring Bluetooth up AFTER Wi-Fi has settled into

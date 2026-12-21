@@ -2341,6 +2341,17 @@ void WebServerComm::armBootAutoJoin() {
     FW_LOG_VERBOSE("[WIFICFG] boot auto-join disabled - staying on own hotspot\n");
     return;
   }
+  // 2026-12-21 (owner: BT pairing and the own hotspot both failed after this
+  // boot hop): the classic BT stack PLUS an AP+STA radio left ~22 kB free, and
+  // the AP associated but its DHCP never answered while SPP pairing stalled.
+  // The hop needs the ~100 kB the BT stack holds, so it waits for a boot with
+  // Bluetooth off. With BT on the bot boots on its own AP (~117 kB free) and
+  // Bluetooth is healthy; a router can still be joined from the app after it
+  // links (ROUTERS;USE / WIFICFG), and that path runs with BT parked.
+  if (btEnabled_) {
+    FW_LOG("[WIFICFG] boot auto-join skipped - Bluetooth enabled (AP+STA+BT starves the heap)\n");
+    return;
+  }
   // Fallback: if no last-SWITCHED router is recorded but a last-GOOD router
   // is (the car connected to one previously), adopt it so the car still
   // returns to that network on restart instead of dead-ending on its own AP.
