@@ -404,7 +404,7 @@ void ModeManager::setMode(Mode newMode) {
     if (motor_) motor_->drive(Action::STOP, 0);
     PersistedParams persisted;
     if (paramsLoad(persisted)) {
-      autoControl_->setPID(persisted.kp, persisted.ki, persisted.kd);
+      autoControl_->setPID(persisted.kp, persisted.ki, persisted.kd, false);
       autoControl_->setImuOffset(persisted.off);
       FW_LOG("[MODE] Applied persisted params on AUTO entry Kp=%.3f Ki=%.3f Kd=%.3f OFF=%.2f\n",
              persisted.kp, persisted.ki, persisted.kd, persisted.off);
@@ -1546,8 +1546,8 @@ void ModeManager::applyBootState() {
     if (currentMode_ == Mode::AUTO) {
       PersistedParams persisted;
       if (paramsLoad(persisted)) {
-        autoControl_->applyReceivedTelemetry(persisted);
-        autoControl_->setPID(persisted.kp, persisted.ki, persisted.kd);
+        autoControl_->applyReceivedTelemetry(persisted, false);
+        autoControl_->setPID(persisted.kp, persisted.ki, persisted.kd, false);
         autoControl_->setImuOffset(persisted.off);
         currentTelemetry_.hasKp = true; currentTelemetry_.kp = persisted.kp;
         currentTelemetry_.hasKi = true; currentTelemetry_.ki = persisted.ki;

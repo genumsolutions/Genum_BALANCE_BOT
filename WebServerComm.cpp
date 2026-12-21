@@ -1676,6 +1676,9 @@ void WebServerComm::startOwnAP() {
 #endif
       } else if (event == ARDUINO_EVENT_WIFI_AP_STADISCONNECTED) {
         g_apStationSeen = false;
+#if BOT_DHCP_TRACE
+        Serial.printf("[AP] station left (heap=%u)\n", (unsigned)ESP.getFreeHeap());
+#endif
       }
     });
   }

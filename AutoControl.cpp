@@ -59,7 +59,7 @@ void AutoControl::resetFall() {
   Serial.println("[AUTO] AutoControl: fall latch reset");
 }
 
-void AutoControl::setPID(float kp, float ki, float kd) {
+void AutoControl::setPID(float kp, float ki, float kd, bool persist) {
   kp = constrain(kp, 0.0f, 200.0f);
   ki = constrain(ki, 0.0f, 50.0f);
   kd = constrain(kd, 0.0f, 50.0f);
@@ -74,7 +74,7 @@ void AutoControl::setPID(float kp, float ki, float kd) {
 
   PersistedParams p;
   p.kp = pid_.Kp; p.ki = pid_.Ki; p.kd = pid_.Kd; p.off = imuPitchOffsetDeg_; p.lastOut = lastOut_;
-  paramsSaveAsync(p);
+  if (persist) paramsSaveAsync(p);
   lastSavedParams_ = p;
   lastSavedParamsValid_ = true;
 
@@ -240,7 +240,7 @@ void AutoControl::clearExternalOutput() {
   externalOutPercent_ = -1;
 }
 
-void AutoControl::applyReceivedTelemetry(const PersistedParams &p) {
+void AutoControl::applyReceivedTelemetry(const PersistedParams &p, bool persist) {
   pid_.Kp = p.kp;
   pid_.Ki = p.ki;
   pid_.Kd = p.kd;
@@ -248,7 +248,7 @@ void AutoControl::applyReceivedTelemetry(const PersistedParams &p) {
   lastOut_ = p.lastOut;
   paramsInitialized_ = true;
 
-  paramsSaveAsync(p);
+  if (persist) paramsSaveAsync(p);
   lastSavedParams_ = p;
   lastSavedParamsValid_ = true;
 }

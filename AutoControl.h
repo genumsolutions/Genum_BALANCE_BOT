@@ -25,7 +25,9 @@ public:
   void run();
 
   void resetFall();
-  void setPID(float kp, float ki, float kd);
+  // persist=false is for values just loaded from NVS: no write-back, no
+  // persist task allocation during boot (keeps ~3 kB heap free for the radios).
+  void setPID(float kp, float ki, float kd, bool persist = true);
   void getPIDGains(float &kp, float &ki, float &kd) const;
   void setImuOffset(float off);
   float getImuOffset() const;
@@ -44,7 +46,8 @@ public:
   void saveParams(const PersistedParams &p);
   void persistParamsIfDue(unsigned long now);
 
-  void applyReceivedTelemetry(const PersistedParams &p);
+  // persist=false: value came from NVS at boot; do not write it back.
+  void applyReceivedTelemetry(const PersistedParams &p, bool persist = true);
 
   void calibrateImuOffset();
   static float normalizeAngle180(float a);

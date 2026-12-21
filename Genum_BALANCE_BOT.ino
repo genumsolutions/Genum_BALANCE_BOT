@@ -112,7 +112,9 @@ void setup() {
 #if BOT_DHCP_TRACE
   // 2026-12-21: show the DHCP server's own log while a client joins the own AP.
   esp_log_level_set("dhcps", ESP_LOG_DEBUG);
-  esp_log_level_set("wifi", ESP_LOG_WARN);
+  esp_log_level_set("wifi", ESP_LOG_INFO);
+  esp_log_level_set("BT_APPL", ESP_LOG_INFO);
+  esp_log_level_set("BT_BTM", ESP_LOG_INFO);
 #endif
 
   // One-shot clean slate for this release: erase everything the car stored
@@ -475,7 +477,7 @@ void setup() {
     // stable in all modes at all times.
     PersistedParams persisted;
     if (paramsLoad(persisted)) {
-      modeManager.getAutoControl()->applyReceivedTelemetry(persisted);
+      modeManager.getAutoControl()->applyReceivedTelemetry(persisted, false);
       Serial.println("[BOOT] AUTO params loaded from NVS");
     } else {
       Serial.println("[BOOT] No saved AUTO params; using defaults");
