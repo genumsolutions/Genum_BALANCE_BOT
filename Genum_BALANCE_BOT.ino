@@ -571,8 +571,17 @@ static void maybeCheckSupplyAndBTWatchdog() {
     } else if (btEverConnected) {
       if (btLastConnectedOkMs == 0) btLastConnectedOkMs = millis();
       else if (millis() - btLastConnectedOkMs > BT_HARD_RESTART_MS) {
-        Serial.println("[BT-WD] Hard restart of BT via btComm due to prolonged disconnect");
-        btComm.restart();
+        // 2026-12-21: restart only when the heap can take a full BT teardown
+        // (Wi-Fi radio off). With Wi-Fi live the restart blocked loop() for
+        // tens of seconds and tripped the task watchdog; in dual-link mode the
+        // Wi-Fi path keeps the car reachable, so skip the restart.
+        if (!webServerComm.wifiEnabled() || webServerComm.radioDown() ||
+            ESP.getFreeHeap() >= 40000u) {
+          Serial.println("[BT-WD] Hard restart of BT via btComm due to prolonged disconnect");
+          btComm.restart();
+        } else {
+          Serial.println("[BT-WD] restart skipped - Wi-Fi link is live");
+        }
         btLastConnectedOkMs = millis();
       }
     }
@@ -622,9 +631,16 @@ static bool ensureBtAdvertising() {
 // (btParked / wifiParked / linkIdleSinceMs are declared above setup().)
 
 static void arbitrateLinkOwnership() {
-  // Only meaningful while BOTH methods are enabled. One method on is the owner's
-  // own choice and the transport-enforcement chain below already holds it up.
-  if (!(webServerComm.wifiEnabled() && webServerComm.btEnabled())) {
+  // 2026-12-21 (owner): DUAL-LINK posture. Both methods stay offered at the
+  // same time. A Bluetooth client no longer turns the Wi-Fi radio off and a
+  // Wi-Fi page client no longer stops Bluetooth. The old exclusive park
+  // (U-129) forced the owner to disconnect one method to use the other, and
+  // its BT hard restart blocked loop() long enough to trip the task watchdog.
+  // A radio is removed only when the owner turns that transport OFF
+  // (WIFICFG;WIFI;OFF / WIFICFG;BT;OFF) - the enforcement chain in loop()
+  // owns that. This pass only heals a park / radio-off left from the old rule.
+  const bool bothWanted = webServerComm.wifiEnabled() && webServerComm.btEnabled();
+  if (!bothWanted) {
     if (btParked || wifiParked) {
       btParked = false;
       wifiParked = false;
@@ -633,93 +649,22 @@ static void arbitrateLinkOwnership() {
     }
     return;
   }
-
-  // Liveness is a DRIVER/STACK FACT, never a belief: a live WS client or an
-  // attached SPP client.
-  //
-  // S-04 (owner bench report 2026-11-23): a station that is merely ASSOCIATED to
-  // the own AP is no longer counted as a live Wi-Fi link. Android keeps the
-  // Wi-Fi association after the app is closed, so `apStationCount() > 0` stayed
-  // true with nobody driving, which held the U-129 park open against Bluetooth
-  // forever: BT was stopped, `setOtherLinkParked(true)` kept LINKCAP at 0, and
-  // the app then refused every reconnect until the car was power-cycled -
-  // exactly the "car busy, works after a power cycle" report, and the same
-  // reason Bluetooth would not come back on this car (S-08). The car's own page
-  // talks over the port-81 WebSocket, so `hasWsClients()` is the true "a page is
-  // open" signal and the station count adds only false positives.
-  // Join priority (4WD4M 3.0.19, ported): a router join in progress outranks
-  // a BT client — BT's ~104 kB drops the heap under the 32 kB STA floor and
-  // the join is abandoned. Mere hotspot association still does NOT count
-  // (S-04 below): wifiLive stays WS-client-based.
-  const bool wifiLive = webServerComm.hasWsClients() ||
-                        webServerComm.staJoinInProgress();
-  const bool btLive = btUp && btComm.connected();
-  const unsigned long now = millis();
-
-  if (wifiLive || btLive) linkIdleSinceMs = 0;
-
-  if (wifiLive) {
-    if (btUp) {
-      btComm.stop();
-      btUp = false;
-    }
-    if (!btParked || wifiParked) {
-      btParked = true;
-      if (wifiParked) {
-        // The station path came back while BT owned the link (the owner joined a
-        // router, or the app reached the car over one): Wi-Fi takes over.
-        webServerComm.radioOnAfterBt();
-      webServerComm.radioDown_ = false;
-        wifiParked = false;
-      }
-      webServerComm.restoreServingAfterBt();
-      webServerComm.setOtherLinkParked(true);
-      Serial.printf("[LINK] Wi-Fi owns the link - Bluetooth parked until disconnect "
-                    "(free=%u)\n",
-                    static_cast<unsigned>(ESP.getFreeHeap()));
-    }
-    return;
-  }
-
-  if (btLive) {
-    if (!wifiParked) {
-      // 2026-12-13 (Phase 1, owner connection round): the rule is literal --
-      // while Bluetooth serves, the Wi-Fi radio is OFF, not parked. Parking
-      // kept both radios running at ~27 kB and starved the web layer, which
-      // is why the page and the app looked dead while Bluetooth worked.
-      webServerComm.radioOffForBt();
-      wifiParked = true;
-      btParked = false;
-      webServerComm.setOtherLinkParked(true);
-    }
-    return;
-  }
-
-  // Nothing is live. Both methods are already offered unless one is parked; a
-  // parked one re-opens only after the hold, so a one-second drop does not churn
-  // the sibling radio.
-  if (!btParked && !wifiParked && !webServerComm.radioDown()) return;
-  if (linkIdleSinceMs == 0) {
-    linkIdleSinceMs = now;
-    return;
-  }
-  if (now - linkIdleSinceMs < LINK_OWNER_HOLD_MS) return;
-  if (wifiParked || webServerComm.radioDown()) {
+  const bool wifiDown = wifiParked || webServerComm.radioDown();
+  if (wifiDown) {
     webServerComm.radioOnAfterBt();
-    wifiParked = false;
+    webServerComm.radioDown_ = false;
+    webServerComm.restoreServingAfterBt();
   }
-  webServerComm.restoreServingAfterBt();
-  if (btParked) {
-    // Cleared, not raised here: the transport-enforcement chain below owns every
-    // BT raise (it applies the idempotent ensureBtAdvertising() retry), and two
-    // owners of the same radio start is how a raise loop gets written.
+  webServerComm.setOtherLinkParked(false);  // LINKCAP is never 0 in dual-link mode
+  if (wifiDown || btParked || wifiParked) {
     btParked = false;
+    wifiParked = false;
+    linkIdleSinceMs = 0;
+    Serial.printf("[LINK] both methods kept open (free=%u)\n",
+                  static_cast<unsigned>(ESP.getFreeHeap()));
   }
-  webServerComm.setOtherLinkParked(false);
-  linkIdleSinceMs = 0;
-  Serial.printf("[LINK] no live client - both methods open again (free=%u)\n",
-                static_cast<unsigned>(ESP.getFreeHeap()));
 }
+
 
 void loop() {
   // The loop NEVER bails out on low heap. An earlier "aggressive heap guard"

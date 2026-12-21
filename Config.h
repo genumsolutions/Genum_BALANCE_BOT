@@ -94,7 +94,7 @@
 // hands out an IP” fault. Set to 0 when the fault is closed.
 #define BOT_DHCP_TRACE 1
 
-#define FW_VERSION "1.0.5"  // Balance Bot
+#define FW_VERSION "1.0.6"  // Balance Bot
 
 #define FW_VENDOR  "GENUM SOLUTIONS PVT. LTD."
 
