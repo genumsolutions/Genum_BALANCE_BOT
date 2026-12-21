@@ -109,6 +109,11 @@ static unsigned long linkIdleSinceMs = 0;
 void setup() {
   Serial.begin(115200);
   delay(50);
+#if BOT_DHCP_TRACE
+  // 2026-12-21: show the DHCP server's own log while a client joins the own AP.
+  esp_log_level_set("dhcps", ESP_LOG_DEBUG);
+  esp_log_level_set("wifi", ESP_LOG_WARN);
+#endif
 
   // One-shot clean slate for this release: erase everything the car stored
   // (routers, toggles, mode/speed, page state, counters) so the first boot of

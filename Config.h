@@ -90,7 +90,11 @@
 
 // text, dead NVS key constants, a duplicated include); no behaviour change.
 
-#define FW_VERSION "1.0.3"  // Balance Bot
+// 2026-12-21: temporary DHCP trace for the “hotspot associates but never
+// hands out an IP” fault. Set to 0 when the fault is closed.
+#define BOT_DHCP_TRACE 1
+
+#define FW_VERSION "1.0.4"  // Balance Bot
 
 #define FW_VENDOR  "GENUM SOLUTIONS PVT. LTD."
 

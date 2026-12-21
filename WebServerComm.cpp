@@ -37,6 +37,29 @@ WebServerComm* WebServerComm::instanceForWs = nullptr;
 // low for that call to survive (see WIFI_API_HEAP_FLOOR_BYTES).
 static volatile bool g_apStationSeen = false;
 
+#if BOT_DHCP_TRACE
+#include <esp_netif.h>
+// 2026-12-21: the own AP associates a client but the client gets no address
+// (Windows falls back to 169.254.x). Print the DHCP-server truth at the moment
+// it matters: right after the AP comes up and right after a station joins.
+static void logDhcpsState(const char* tag) {
+  esp_netif_t* ap = esp_netif_get_handle_from_ifkey("WIFI_AP_DEF");
+  if (!ap) {
+    Serial.printf("[DHCPS] %s no netif (heap=%u)\n", tag, ESP.getFreeHeap());
+    return;
+  }
+  esp_netif_dhcp_status_t st = ESP_NETIF_DHCP_INIT;
+  esp_err_t err = esp_netif_dhcps_get_status(ap, &st);
+  esp_netif_ip_info_t ip{};
+  esp_netif_get_ip_info(ap, &ip);
+  const char* stName = st == ESP_NETIF_DHCP_STARTED
+                           ? "STARTED"
+                           : (st == ESP_NETIF_DHCP_STOPPED ? "STOPPED" : "INIT");
+  Serial.printf("[DHCPS] %s dhcps=%s err=%d ip=" IPSTR " heap=%u\n", tag, stName,
+                (int)err, IP2STR(&ip.ip), (unsigned)ESP.getFreeHeap());
+}
+#endif
+
 // Connections-Hub: the stable board identity — last 6 hex of ESP.getEfuseMac()
 // in uppercase. Never changes across renames/AP-join/AP-fallback state, which
 // is exactly what the app needs to key a per-device profile on.
@@ -1637,6 +1660,9 @@ void WebServerComm::startOwnAP() {
   }
   apRunning_ = true;
   apName_ = apName;
+#if BOT_DHCP_TRACE
+  logDhcpsState("ap-up");
+#endif
   // P4/E1 (heap waterfall 4/6): the own softAP is up. startOwnAP() early-returns
   // while apRunning_, so this fires exactly on the transition, not every retry.
   static bool apEventsHooked = false;
@@ -1645,6 +1671,9 @@ void WebServerComm::startOwnAP() {
     WiFi.onEvent([](WiFiEvent_t event) {
       if (event == ARDUINO_EVENT_WIFI_AP_STACONNECTED) {
         g_apStationSeen = true;
+#if BOT_DHCP_TRACE
+        logDhcpsState("station-join");
+#endif
       } else if (event == ARDUINO_EVENT_WIFI_AP_STADISCONNECTED) {
         g_apStationSeen = false;
       }
