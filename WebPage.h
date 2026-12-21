@@ -205,6 +205,16 @@ static const char PAGE_HTML[] PROGMEM = R"rawliteral(
         return;
       }
       // STATE;...;REPLY=<the answer to what this page asked>
+      // TEL;Kp:..;Ki:..;Kd:..;OUT:..;OFF:..;ANGLE:..  (auto-mode telemetry)
+      if(l.indexOf('TEL;') === 0){
+        var km = l.match(/Kp:([\d.]+)/); if(km) document.getElementById('auto-kp').innerText = km[1];
+        var kim = l.match(/Ki:([\d.]+)/); if(kim) document.getElementById('auto-ki').innerText = kim[1];
+        var kdm = l.match(/Kd:([\d.]+)/); if(kdm) document.getElementById('auto-kd').innerText = kdm[1];
+        var om = l.match(/OUT:(\d+)/); if(om) document.getElementById('auto-out').innerText = om[1];
+        var ofm = l.match(/OFF:([+-]?[\d.]+)/); if(ofm) document.getElementById('auto-off').innerText = ofm[1];
+        var am = l.match(/ANGLE:([+-]?[\d.]+)/); if(am) document.getElementById('auto-angle').innerText = am[1] + '°';
+        return;
+      }
       var eq = l.indexOf('REPLY=');
       if(eq < 0) return;
       var r = l.slice(eq + 6).trim();
@@ -305,6 +315,7 @@ static const char PAGE_HTML[] PROGMEM = R"rawliteral(
             document.getElementById('status').innerText=j.status;
             document.getElementById('mode').innerText=j.mode_name || j.mode;
             syncMode(j.mode);   // F-57: keep the dropdown equal to car truth
+            var ap=document.getElementById('auto-panel'); if(ap) ap.style.display = (j.mode === 'AUTO') ? '' : 'none';
             // U-90 (owner override of the U-79 page gate): *"the mode toggle
             // doesnt allows all other comming soon modes to change through the
             // drop down menu, all those are dim please allow those comming
@@ -783,6 +794,20 @@ static const char PAGE_HTML[] PROGMEM = R"rawliteral(
       </div>
     </div>
 
+    <div id='auto-panel' style='display:none;margin-top:8px;padding:8px;border:1px solid #444;border-radius:6px;background:#1a1a1a'>
+      <div style='font-size:12px;font-weight:700;color:#eee;margin-bottom:6px'>AUTO (balance) telemetry</div>
+      <div style='display:flex;gap:12px;flex-wrap:wrap;font-size:11px;color:#ccc'>
+        <span>Angle: <b id='auto-angle'>--</b></span>
+        <span>OUT: <b id='auto-out'>--</b></span>
+        <span>Kp: <b id='auto-kp'>--</b></span>
+        <span>Ki: <b id='auto-ki'>--</b></span>
+        <span>Kd: <b id='auto-kd'>--</b></span>
+        <span>OFF: <b id='auto-off'>--</b></span>
+      </div>
+      <div style='margin-top:6px;display:flex;gap:6px;flex-wrap:wrap'>
+        <button type='button' onclick="sendCmd('CFG;Kp:12.00;Ki:3.000;Kd:1.000;OUT:0;OFF:+0.00')" style='height:30px;padding:0 10px;border-radius:4px;border:1px solid #555;background:#222;color:#fff;font-size:11px;cursor:pointer'>Reset PID</button>
+      </div>
+    </div>
     <p class='small'>Speed 100&#8211;255 (car floor). Hold a button to move; release to stop.</p>
   </div>
 </body>
