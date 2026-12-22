@@ -73,7 +73,7 @@ void WebServerComm::boardIdHex(char* out, size_t outLen) {
 
 WebServerComm::WebServerComm()
   : cmdHead(0), cmdTail(0), cmdCount(0), readPos(0),
-  connectingPending_(false), pendingRejoin_(false), retryBeginPending_(false), rejoinFromRouter_(false), connectStartMs_(0), lastWifiRetryMs_(0),
+  connectingPending_(false), pendingRejoin_(false), rejoinSuppressed_(false), retryBeginPending_(false), rejoinFromRouter_(false), connectStartMs_(0), lastWifiRetryMs_(0),
   staRetryCount_(0), staGiveUpLogged_(false), lastApRetryMs_(0),
   mdnsRunning_(false), rejoinStep_(REJOIN_STEP_IDLE), modeWaitStartMs_(0), modeDropAttempts_(0), staConnectedAtMs_(0), staTimeoutMs_(WIFI_STA_TIMEOUT_MS), staRetryCap_(STA_MAX_RETRIES),
   scanPending_(false), scanBusy_(false), scanStartMs_(0), scanWaitMs_(0), scanCount_(0),
@@ -923,6 +923,11 @@ bool WebServerComm::handleRouterCommand(const char* cmd) {
       stampConfigWrite(prefs);
       prefs.end();
       snprintf(reply, sizeof(reply), "ROUTERS;USED;%s", WIFI_AP_NAME);
+      // Owner 2026-12-22: nothing is owed to a router any more. Clear every
+      // owed/queued join so the car does not keep thinking Wi-Fi owns the
+      // link (which parked Bluetooth forever). rejoinNetwork() below arms the
+      // switch back to the own hotspot when the web layer is serving.
+      resetJoinState();
       if (serverRunning) rejoinNetwork();
       else updateExtraInfo();
     } else {
@@ -1070,6 +1075,7 @@ bool WebServerComm::handleRouterCommand(const char* cmd) {
         }
         snprintf(reply, sizeof(reply), "ROUTERS;DELETED;%s", ssid);
         if (wasActive) {
+          resetJoinState();
           if (serverRunning) rejoinNetwork();
           else updateExtraInfo();
         }
@@ -1106,6 +1112,7 @@ bool WebServerComm::handleRouterCommand(const char* cmd) {
     lastGoodPass_[0] = '\0';
     snprintf(reply, sizeof(reply), "ROUTERS;CLEARED");
     // The car reverts to its own AP as the network (default) right away.
+    resetJoinState();
     if (serverRunning) rejoinNetwork();
     else updateExtraInfo();
   } else if (rest[0] == ';' && strncasecmp(rest, ";SCAN", 5) == 0) {
@@ -1992,8 +1999,28 @@ bool WebServerComm::staJoinInProgress() const {
   // connect, then rejoin, then repeat - the brief-connect-then-blink loop.
   // The owed rejoin still runs when the radio returns (radioOnAfterBt).
   if (radioDown_) return false;
-  return connectingPending_ || retryBeginPending_ || pendingRejoin_ ||
+  // Owner 2026-12-22: pendingRejoin_ alone is an OWED retry, not a join that
+  // is running. Counting it here kept wifiLive true after a BT session on the
+  // own hotspot, so the car parked Bluetooth forever ("Bluetooth connect
+  // timed out"). Only a real step-machine state is a join in progress.
+  return connectingPending_ || retryBeginPending_ ||
          rejoinStep_ != REJOIN_STEP_IDLE || giveUpStep_ != GIVEUP_IDLE;
+}
+
+// Owner 2026-12-22: forget every owed/queued join. Called when the active
+// network is set back to the car's own hotspot (ROUTERS;USE own AP / DEL of
+// the active router / CLEAR): nothing is owed to any router any more, so the
+// step machines and the retry budget must not linger and look like a live
+// Wi-Fi join to the link arbiter.
+void WebServerComm::resetJoinState() {
+  pendingRejoin_ = false;
+  connectingPending_ = false;
+  retryBeginPending_ = false;
+  rejoinStep_ = REJOIN_STEP_IDLE;
+  giveUpStep_ = GIVEUP_IDLE;
+  staRetryCount_ = 0;
+  staGiveUpLogged_ = false;
+  staRetryDeferLogged_ = false;
 }
 
 bool WebServerComm::bootJoinBusy() const {
@@ -2635,10 +2662,23 @@ void WebServerComm::radioOnAfterBt() {
   // driver credentials are gone with the mode drop, so a bare begin joined
   // nothing and left pendingRejoin_ set for good. With nothing owed this is
   // the old plain return to the own hotspot.
+  // Deferred-rejoin (owner 2026-12-22): on a Wi-Fi drop the caller may ask us
+  // NOT to start the router rejoin in this pass, so Bluetooth can come up and
+  // the user can connect before the car gets busy again. The owed rejoin is
+  // then started later from the .ino once Bluetooth has had its chance.
+  if (rejoinSuppressed_) {
+    pendingRejoin_ = false;
+  }
   if (pendingRejoin_ && hasStoredWifi_) {
     lastWifiRetryMs_ = millis();
     rejoinNetwork();
   } else {
+    // Nothing owed: the car stays on its own hotspot. Clear the owed-rejoin
+    // flag (owner 2026-12-22: own-hotspot <-> Bluetooth switch): a stale
+    // pendingRejoin_ made staJoinInProgress() report a join that was never
+    // running, so arbitration parked Bluetooth for good after a
+    // BT -> own-hotspot return.
+    pendingRejoin_ = false;
     startedAsAP = true;
     WiFi.begin();
   }
@@ -2781,6 +2821,7 @@ void WebServerComm::handle() {
   // detector is untouched, so the car now always serves. The one radio at a
   // time rule (see radioOffForBt) is what buys the heap back.
 
+  crashRtcMark("http-client");
   if (serverRunning) server.handleClient();
   // U-95 Phase 1b: a fresh window for the one call here nobody can tune.
   // ws.loop() can sit inside a partial-frame read for up to
@@ -2791,6 +2832,7 @@ void WebServerComm::handle() {
   // here, the read gets the full LOOP_TASK_WDT_TIMEOUT_MS (10000 ms) to
   // finish, with 5000 ms to spare. The gate rule is `ws-loop-feed`.
   esp_task_wdt_reset();
+  crashRtcMark("ws-loop");
   ws.loop();
 
   // U-86: park the setup beacon once the car is genuinely reachable on a
@@ -3012,6 +3054,7 @@ void WebServerComm::handle() {
   // never appear on a router the car actually joined, which is the one case it
   // exists for. Retried on an interval, and only once the STA has settled, so it
   // can never be the thing that blocks loop().
+  crashRtcMark("mdns");
   {
     const unsigned long nowMs = millis();
     if (mdnsPending_ && !staBusy() &&
@@ -3072,6 +3115,7 @@ void WebServerComm::handle() {
         lastApRetryMs_ = apNow;  // do not spin: re-check after a full interval
       } else {
         lastApRetryMs_ = apNow;
+        crashRtcMark("ap-retry");
         startOwnAP();
       }
     }
@@ -3095,6 +3139,7 @@ void WebServerComm::handle() {
   // up to a full second stale after a network changed. Now the extra row polls
   // twice a second while the broadcast stays at 1 Hz. Gate rule:
   // `extra-status-decoupled`.
+  crashRtcMark("extra");
   static unsigned long lastExtraMs = 0;
   const unsigned long EXTRA_INTERVAL = 500;
   unsigned long now = millis();
@@ -3109,6 +3154,7 @@ void WebServerComm::handle() {
     lastStatusMs = now;
     // U-112: the heap floor lives INSIDE broadcastStatus() (time-boxed defer),
     // so this tick and the REQ_STATE/REQ_NETW paths share ONE policy.
+    crashRtcMark("status");
     broadcastStatus();
     FW_LOG_VERBOSE("Free heap: %d\n", static_cast<int>(ESP.getFreeHeap()));
   }

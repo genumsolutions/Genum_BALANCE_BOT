@@ -470,16 +470,13 @@ void ModeManager::setMode(Mode newMode) {
 void ModeManager::cycleMode(int delta) {
   int step = (delta < 0) ? -1 : 1;
   int cur = static_cast<int>(currentMode_);
-  int next = cur;
-  // Only LIVE modes are reachable from the button / MODECYCLE tokens.
-  // CS and WIP rows are announced via CAPS but the car never lands on them
-  // from a cycle, so the button cannot strand the user on a stub screen.
-  for (int i = 0; i < MODE_COUNT; ++i) {
-    next += step;
-    if (next >= MODE_COUNT) next = 0;
-    if (next < 0) next = MODE_COUNT - 1;
-    if (MODE_REGISTRY[next].avail == ModeAvail::LIVE) break;
-  }
+  // Cycle through EVERY registered mode (LIVE, WIP and CS alike), so the
+  // physical button also lands on the coming-soon modes and the OLED shows
+  // "COMING SOON" for them, matching the app/web dropdown. The car still
+  // gates drive on a stub mode, so nothing moves while one is selected.
+  int next = cur + step;
+  if (next >= MODE_COUNT) next = 0;
+  if (next < 0) next = MODE_COUNT - 1;
   Serial.print("[MODE] cycle button -> ");
   Serial.println(modeToString(static_cast<Mode>(next)));
   setMode(static_cast<Mode>(next));

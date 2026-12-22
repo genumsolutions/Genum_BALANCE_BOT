@@ -316,6 +316,11 @@ static const char PAGE_HTML[] PROGMEM = R"rawliteral(
             document.getElementById('mode').innerText=j.mode_name || j.mode;
             syncMode(j.mode);   // F-57: keep the dropdown equal to car truth
             var ap=document.getElementById('auto-panel'); if(ap) ap.style.display = (j.mode === 'AUTO') ? '' : 'none';
+            // In AUTO mode the 2WD1M drive pads have no function: hide them and
+            // the speed rail, so only the balance telemetry panel is shown.
+            var pads=document.querySelector('.pads'); if(pads) pads.style.display = (j.mode === 'AUTO') ? 'none' : '';
+            var rail=document.querySelector('.speed-rail'); if(rail) rail.style.display = (j.mode === 'AUTO') ? 'none' : '';
+            var srow=document.querySelector('.speed-row'); if(srow) srow.style.display = (j.mode === 'AUTO') ? 'none' : '';
             // U-90 (owner override of the U-79 page gate): *"the mode toggle
             // doesnt allows all other comming soon modes to change through the
             // drop down menu, all those are dim please allow those comming

@@ -105,6 +105,9 @@ static unsigned long softRestartAtMs = 0;
 static bool btParked = false;    // Bluetooth stopped because Wi-Fi owns the link
 static bool wifiParked = false;  // own AP parked because Bluetooth owns the link
 static unsigned long linkIdleSinceMs = 0;
+// Deferred router rejoin after a Wi-Fi drop, so Bluetooth can come up first.
+static bool rejoinDeferred = false;
+static unsigned long rejoinDeferredUntil = 0;
 
 void setup() {
   Serial.begin(115200);
@@ -196,14 +199,12 @@ void setup() {
   // WebSockets library's untunable 5 s read / 5-8 s write fit strictly under
   // it now, each fed immediately before it runs); normal loop work can never
   // starve an idle task.
-  // U-95/F-79: .trigger_panic = false. This is the fix for the unreachable
-  // label described above. With panic escalation on, a starved loop() is
-  // reported as ESP_RST_PANIC and is indistinguishable from a real crash, so
-  // the record could not name the cause it existed to name. With it off, a
-  // watchdog trip resets the chip directly and esp_reset_reason() reports
-  // ESP_RST_TASK_WDT, which is the precise answer. Nothing is lost: the panic
-  // handler's backtrace was only reachable via the serial line anyway, which is
-  // the channel we just established nobody was reading.
+  // U-95/F-79 used .trigger_panic = false to get ESP_RST_TASK_WDT. FIELD
+  // EVIDENCE 2026-12-22 (owner device test): with panic off the blocked loop
+  // only PRINTS "task_wdt: Task watchdog got triggered" every 10 s and the car
+  // stays frozen until a power cycle (log 15:43:15..15:44:05, no reset). So it
+  // never recovers and never records. Panic ON resets the car in 10 s; the
+  // crash record is reason PANIC with the RTC phase naming the blocked step.
   // U-95/F-77: timeout_ms is not just a number here, it is the OTHER HALF of
   // the invariant that HTTP_BODY_BUDGET_MS has to respect, so the two are tied
   // together at compile time rather than left to agree by inspection. They
@@ -213,7 +214,12 @@ void setup() {
   esp_task_wdt_config_t wdt_cfg = {
     .timeout_ms = LOOP_TASK_WDT_TIMEOUT_MS,
     .idle_core_mask = 0,
-    .trigger_panic = false,
+    // Owner 2026-12-22 (freeze after AP -> router switch): .trigger_panic was
+    // false, so a blocked loopTask only PRINTED "task_wdt" every 10 s and the
+    // car stayed frozen until a power cycle. With panic on, the trip resets
+    // the chip in LOOP_TASK_WDT_TIMEOUT_MS: the car comes back by itself and
+    // the crash record (reason + RTC phase) names where loop() blocked.
+    .trigger_panic = true,
   };
   if (esp_task_wdt_reconfigure(&wdt_cfg) != ESP_OK) {
     esp_task_wdt_init(&wdt_cfg);
@@ -292,6 +298,7 @@ void setup() {
   modeManager.setSystemCommandHook([](const char* cmd) -> bool {
     if (strcmp(cmd, "LINK;DROP") == 0 || strcmp(cmd, "LINK;DROP;BT") == 0 ||
         strcmp(cmd, "LINK;DROP;WIFI") == 0) {
+      crashRtcMark("link-drop");
       // Symmetrical teardown on BOTH transports: a LINK;DROP;WIFI must also clear
       // the Bluetooth attached-verdict (so a second connect to BT after dropping
       // Wi-Fi does not collide with stale BT state), and a LINK;DROP;BT must
@@ -304,6 +311,7 @@ void setup() {
       // the Wi-Fi radio back. Bringing Wi-Fi up while BT still holds its ~100 kB
       // stack dropped free heap to ~13 kB and froze/restarted the car.
       const bool droppingBt = strcmp(cmd, "LINK;DROP;BT") == 0;
+      const bool droppingWifi = !droppingBt;
       if (droppingBt && btUp && btComm.connected()) {
         btComm.stop();
         btUp = false;
@@ -316,13 +324,31 @@ void setup() {
       wifiParked = false;
       webServerComm.setOtherLinkParked(false);
       linkIdleSinceMs = 0;
+      // Own hotspot is the active network: nothing is owed to a router, so
+      // clear any owed/queued join (keeps Bluetooth from being parked by a
+      // join that is not running).
+      if (!webServerComm.hasStoredWifi()) webServerComm.resetJoinState();
       // Bring the hotspot + page back when no Bluetooth client still owns the
       // link; otherwise the arbitrate pass restores it after the BT drop.
       if (!btUp || !btComm.connected()) {
+        // Deferred rejoin: on a Wi-Fi drop, do NOT start the router rejoin in
+        // this pass. Starting it now parks Bluetooth for the whole join (the
+        // "Bluetooth connect timed out" report). Instead bring the hotspot up
+        // without a rejoin, let Bluetooth advertise, and start the rejoin later
+        // from loop() once Bluetooth has had its chance (or it never connects).
+        if (droppingWifi && webServerComm.hasStoredWifi()) {
+          webServerComm.setRejoinSuppressed(true);
+        }
         webServerComm.radioOnAfterBt();
+        webServerComm.setRejoinSuppressed(false);
         webServerComm.radioDown_ = false;
         webServerComm.resumeAP();
         webServerComm.restoreServingAfterBt();
+        if (droppingWifi && webServerComm.hasStoredWifi()) {
+          rejoinDeferred = true;
+          rejoinDeferredUntil = millis() + 8000;
+          Serial.println("[LINK] router rejoin deferred 8s for Bluetooth");
+        }
       }
       modeManager.onLinkLost();
       modeManager.queueReply("LINK;DROPPED");
@@ -792,7 +818,26 @@ void loop() {
 
   // U-129: decide who OWNS the link before the enforcement chain, so a parked
   // sibling is not immediately "started because it is down" by it.
+  crashRtcMark("arbitrate");
   arbitrateLinkOwnership();
+
+  // Deferred router rejoin after a Wi-Fi drop: give Bluetooth 8 s to connect
+  // before the car gets busy rejoining the router. Cancel if Bluetooth connects.
+  if (rejoinDeferred) {
+    if (btUp && btComm.connected()) {
+      rejoinDeferred = false;
+      Serial.println("[LINK] deferred rejoin cancelled - Bluetooth connected");
+    } else if (webServerComm.staJoinInProgress()) {
+      // A rejoin already started (manual switch or boot) - nothing to defer.
+      rejoinDeferred = false;
+    } else if (millis() >= rejoinDeferredUntil) {
+      rejoinDeferred = false;
+      if (webServerComm.hasStoredWifi()) {
+        webServerComm.rejoinNetwork();
+        Serial.println("[LINK] deferred router rejoin starting");
+      }
+    }
+  }
 
   if (wifiEn && btEn) {
     // Both enabled: start whatever is down, idempotently. The own hotspot is

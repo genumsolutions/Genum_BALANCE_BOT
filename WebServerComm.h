@@ -473,6 +473,14 @@ public:
   // setting is never changed by either.
   void radioOffForBt();
   void radioOnAfterBt();
+  // Deferred rejoin support: suppress the automatic router rejoin during a
+  // single radioOnAfterBt() call (used on a Wi-Fi drop so Bluetooth can come
+  // up immediately). hasStoredWifi() lets the caller decide whether a rejoin
+  // is owed at all.
+  void setRejoinSuppressed(bool v) { rejoinSuppressed_ = v; }
+  bool hasStoredWifi() const { return hasStoredWifi_; }
+  // Clear every owed/queued join (own hotspot is the active network again).
+  void resetJoinState();
   bool radioDown() const { return radioDown_; }
   // 3.0.4 boot fallback: re-prove and re-open the own hotspot if the normal
   // beginAlwaysOn/startOwnAP pass leaves no live AP interface.
@@ -903,6 +911,7 @@ private:
   // while WiFi still reports WL_CONNECTED to the OLD network.
   bool connectingPending_;
   bool pendingRejoin_;
+  bool rejoinSuppressed_ = false;
   bool rejoinFromRouter_ = false;
   uint32_t lastLinkUpMs_ = 0;
   // U-95 Phase 2 (retry split): the retry's WiFi.disconnect() and
