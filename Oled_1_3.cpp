@@ -273,7 +273,7 @@ void Oled_1_3::redrawNow(int speed, bool connected) {
   // Header 2: "Mode : <display name>" (registry display name rides in modeBuf)
   char heading2[64];
   snprintf(heading2, sizeof(heading2), "Mode : %s",
-           (modeBuf && modeBuf[0]) ? modeBuf : "");
+           modeBuf[0] ? modeBuf : "");
   u8g2->setFont(fontH2);
   int h2W = u8g2->getStrWidth(heading2);
   if (h2W > usableW) {
@@ -331,7 +331,7 @@ void Oled_1_3::redrawNow(int speed, bool connected) {
     u8g2->drawStr(rightX, lineBaseline[1], r1);
     float angleVal = 0.0f;
     bool haveAngle = false;
-    if (statusBuf && statusBuf[0]) {
+    if (statusBuf[0]) {
       char* endptr = nullptr;
       angleVal = strtof(statusBuf, &endptr);
       if (endptr != statusBuf) haveAngle = true;
@@ -395,7 +395,6 @@ void Oled_1_3::redrawNow(int speed, bool connected) {
   // routers are shown on the page and in the app as an unordered set, which is
   // what "treat all router networks equally" asks for.
   if (isApFallback) {
-    const char* apName = extraBuf + 3;
     const char* comma = strchr(extraBuf, ',');
     if (comma) {
       size_t nlen = static_cast<size_t>(comma - extraBuf - 3);

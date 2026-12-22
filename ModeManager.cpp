@@ -115,10 +115,6 @@ const ModeManager::ModeEntry& ModeManager::registryFor(Mode m) {
   return MODE_REGISTRY[0];
 }
 
-const char* ModeManager::modeToCommandToken(Mode m) {
-  return registryFor(m).token;
-}
-
 const char* ModeManager::getModeToken() const {
   return registryFor(currentMode_).token;
 }
@@ -315,7 +311,7 @@ void ModeManager::composeAutoFrame() {
     int acOut = autoControl_->getLastOut();
     if (acOut >= 0 && !currentTelemetry_.hasOut) showOut = acOut;
   }
-  int obsVal = (autoControl_ && autoControl_->hasObstacle()) ? 1 : 0;
+  int obsVal = 0;  // no obstacle sensor is wired on this car
   int fsVal = failsafeActive_ ? 1 : 0;
   int spdVal = static_cast<int>(speed_);
   if (showOut >= 0) {
@@ -375,13 +371,6 @@ void ModeManager::setExtraInfo(const char* info) {
   strncpy(extraInfo_, next, EXTRA_INFO_LEN - 1);
   extraInfo_[EXTRA_INFO_LEN - 1] = '\0';
   if (oled_) oled_->draw(statusText_, speed_, isConnectedNow(), getModeString(), extraInfo_);
-}
-
-size_t ModeManager::getStatusText(char* buf, size_t bufLen) const {
-  if (!buf || bufLen == 0) return 0;
-  strncpy(buf, statusText_, bufLen - 1);
-  buf[bufLen - 1] = '\0';
-  return strlen(buf);
 }
 
 int ModeManager::getSpeed() const { return static_cast<int>(speed_); }
@@ -1589,10 +1578,6 @@ void ModeManager::beginSteeringServo() {
   steeringServo_.begin();
 }
 
-void ModeManager::setNowProvider(NowFn nowFn) {
-  nowFn_ = nowFn ? nowFn : defaultNow;
-}
-
 void ModeManager::setSpeed(int newSpeed) {
   if (newSpeed < static_cast<int>(MIN_SPEED)) newSpeed = MIN_SPEED;
   if (newSpeed > static_cast<int>(MAX_SPEED)) newSpeed = MAX_SPEED;
@@ -1616,11 +1601,6 @@ int ModeManager::getTrim() const {
 
 int ModeManager::getSteerLimit() const {
   return g_steerLimit;
-}
-
-void ModeManager::setDriveTrim(int16_t t) {
-  driveTrim_ = t;
-  g_2wd1mHandler.setTrim(t);
 }
 
 void ModeManager::setModeFromString(const char* modeStr) {

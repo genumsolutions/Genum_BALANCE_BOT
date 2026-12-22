@@ -33,14 +33,14 @@ static bool persistedParamsEqual(const PersistedParams &a, const PersistedParams
 
 AutoControl::AutoControl(MotorControl* motor, OledDisplay* oled, ModeManager* modeMgr)
   : motor_(motor), oled_(oled), modeMgr_(modeMgr),
-    obstacleCb_(nullptr), imuInitialized_(false),
+    imuInitialized_(false),
     lastLoopUs_(0), tiltAngleDeg_(0.0f),
     gyroBiasX_(0.0f), alpha_(AUTO_FILTER_ALPHA),
     imuPitchOffsetDeg_(0.0f),
     useExternalOutput_(false), externalOutPercent_(-1),
     lastOut_(-1), paramsInitialized_(false),
-    hasFallen_(false), lastPersistMs_(0),
-    lastSavedParamsValid_(false), autoLastDutyFrac_(0.0f)
+    lastSavedParamsValid_(false), lastPersistMs_(0),
+    hasFallen_(false), autoLastDutyFrac_(0.0f)
 {
   pid_.Kp = FALLBACK_KP;
   pid_.Ki = FALLBACK_KI;
@@ -78,6 +78,19 @@ void AutoControl::setPID(float kp, float ki, float kd, bool persist) {
   lastSavedParams_ = p;
   lastSavedParamsValid_ = true;
 
+  lastOut_ = 0;
+  clearExternalOutput();
+  resetFall();
+}
+
+void AutoControl::applyDefaults(bool persist) {
+  PersistedParams p;
+  p.kp = FALLBACK_KP;
+  p.ki = FALLBACK_KI;
+  p.kd = FALLBACK_KD;
+  p.off = 0.0f;
+  p.lastOut = 0;
+  applyReceivedTelemetry(p, persist);
   lastOut_ = 0;
   clearExternalOutput();
   resetFall();
@@ -173,10 +186,6 @@ void AutoControl::updateTiltFromImu(float dt) {
   tiltAngleDeg_ = alpha_ * (tiltAngleDeg_ + gyroX * dt) + (1.0f - alpha_) * accPitch;
   if (tiltAngleDeg_ > 180.0f) tiltAngleDeg_ = fmodf(tiltAngleDeg_, 360.0f);
   tiltAngleDeg_ = AutoControl::normalizeAngle180(tiltAngleDeg_);
-}
-
-bool AutoControl::hasObstacle() const {
-  return obstacleCb_ ? obstacleCb_() : false;
 }
 
 void AutoControl::calibrateImuOffset() {
@@ -330,7 +339,8 @@ void AutoControl::run() {
   if (speed < MIN_SPEED) speed = MIN_SPEED;
 
   if (ESP.getFreeHeap() < HEAP_CRITICAL_BYTES) {
-    Serial.printf("[EMERGENCY] Low heap %d — stopping motors\n", ESP.getFreeHeap());
+    Serial.printf("[EMERGENCY] Low heap %u — stopping motors\n",
+                  static_cast<unsigned>(ESP.getFreeHeap()));
     motor_->drive(Action::STOP, 0);
     hasFallen_ = true;
     lastOut_ = 0;
@@ -371,8 +381,9 @@ void AutoControl::run() {
   static unsigned long lastAutoPrint = 0;
   unsigned long now = millis();
   if (now - lastAutoPrint > 200) { // throttle prints
-    Serial.printf("[AUTO] ANG=%.2f PID=%.2f SPD=%u OUT=%d HEAP=%d\n",
-                  angle, pidOutput, corrSpeed, lastOut_, ESP.getFreeHeap());
+    Serial.printf("[AUTO] ANG=%.2f PID=%.2f SPD=%u OUT=%d HEAP=%u\n",
+                  angle, pidOutput, corrSpeed, lastOut_,
+                  static_cast<unsigned>(ESP.getFreeHeap()));
     lastAutoPrint = now;
   }
 
@@ -393,9 +404,6 @@ float AutoControl::getTiltAngle() const { return tiltAngleDeg_; }
 int AutoControl::getLastOut() const { return lastOut_; }
 bool AutoControl::isParamsInitialized() const { return paramsInitialized_; }
 float AutoControl::getImuOffset() const { return imuPitchOffsetDeg_; }
-void AutoControl::setObstacleCallback(bool (*cb)()) { obstacleCb_ = cb; }
-bool AutoControl::loadParamsIfExists(PersistedParams &p) { return paramsLoad(p); }
-void AutoControl::saveParams(const PersistedParams &p) { paramsSaveAsync(p); }
 
 void AutoControl::persistParamsIfDue(unsigned long now) {
   if (now == 0) now = millis();

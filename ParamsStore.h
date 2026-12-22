@@ -41,4 +41,3 @@ struct PersistedParams {
 bool paramsLoad(PersistedParams &out);
 bool paramsSaveSync(const PersistedParams &p);
 bool paramsSaveAsync(const PersistedParams &p);
-inline bool paramsSave(const PersistedParams &p) { return paramsSaveSync(p); }

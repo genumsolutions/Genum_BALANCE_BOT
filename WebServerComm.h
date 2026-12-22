@@ -295,13 +295,9 @@
 // costs ~104 kB and the own softAP ~58 kB, so with both radios up the car runs
 // at ~20 kB free - the Wi-Fi driver cannot work there ("failed to post wifi
 // task" -> LoadProhibited panic). Below this floor NO Wi-Fi API call is made
-// (beacon stays up, needs no heap). Freeze enters below the floor, resumes
-// above resume OR after park hold. A phone on the hotspot overrides at once
+// (beacon stays up, needs no heap). A phone on the hotspot overrides at once
 // and stays up while present.
 #define WIFI_API_HEAP_FLOOR_BYTES 29000ul
-#define WIFI_API_HEAP_RESUME_BYTES 30000ul
-#define WIFI_API_PARK_MIN_MS 5000ul
-#define WIFI_API_PARK_MAX_MS 60000ul
 
 // The root-page send loop: this many CONSECUTIVE zero-byte writes (one retry
 // gap each) ends the transfer for THIS pass. A client that moves resets the
@@ -433,10 +429,6 @@ public:
 
   bool apStationPresent();
 
-  void parkServingForBt();
-  void restoreServingAfterBt();
-
-  bool servingParked() const { return servingParked_; }
   // P4 (2026-10-17): heap guard for an accidental/concurrent second transport.
   // The normal U-129 app flow closes the incumbent before raising the target.
   // Returns false and latches the refusal when the heap cannot carry both.
@@ -454,10 +446,6 @@ public:
   void clearLinkCapRefusal() { linkCapRefused_ = false; }
 
   // ---- U-129: exclusive link ownership (owner 2026-11-21) ----
-  // Is the own AP parked right now because Bluetooth owns the link? While true,
-  // the beacon is deliberately down (the Wi-Fi TRANSPORT is still enabled -- the
-  // owner's setting never changed) and handle() must not re-create it.
-  bool apSuspended() const { return apSuspended_; }
   // Park the own AP + page server so Bluetooth has the heap to itself. NOT a
   // transport stop: no setting is persisted, the persisted page_off choice is
   // untouched, and resumeAP() brings the same beacon back. Does nothing if the
@@ -479,6 +467,13 @@ public:
   // is owed at all.
   void setRejoinSuppressed(bool v) { rejoinSuppressed_ = v; }
   bool hasStoredWifi() const { return hasStoredWifi_; }
+  // 2026-12-22 (owner): a SAVED router is not the same thing as the network the
+  // car is meant to be on. hasStoredWifi() only says a router pair sits in NVS;
+  // routerWanted() says the car is actually wanted on that router (an explicit
+  // ROUTERS;USE / WIFICFG save / boot auto-join). The car rests on its own
+  // hotspot with a stored router present, so a link drop or a Bluetooth session
+  // must NOT send it hopping to that router by itself.
+  bool routerWanted() const { return routerWanted_; }
   // Clear every owed/queued join (own hotspot is the active network again).
   void resetJoinState();
   bool radioDown() const { return radioDown_; }
@@ -809,7 +804,6 @@ void advanceRejoinStep();
   // The epoch stamped on the last config write (0 = never stamped).
   uint32_t configEpoch() const { return configEpoch_; }
 
-  bool isRunning() const;
   // v1.0.1 (owner OLED directive 2026-09-28): differentiated link truth for
   // the dashboard's Link/Type rows. hasWsClients() = a controller is linked
   // over the WebSocket (the ACTIVE control path); isStaJoined() = the STA
@@ -912,6 +906,10 @@ private:
   bool connectingPending_;
   bool pendingRejoin_;
   bool rejoinSuppressed_ = false;
+  // True only while the car is meant to be on the stored router (see
+  // routerWanted()). Set by rejoinNetwork(), cleared when the car settles on
+  // its own hotspot (resetJoinState / give-up).
+  bool routerWanted_ = false;
   bool rejoinFromRouter_ = false;
   uint32_t lastLinkUpMs_ = 0;
   // U-95 Phase 2 (retry split): the retry's WiFi.disconnect() and
@@ -1043,12 +1041,6 @@ private:
   // owns the link). Distinct from !apRunning_ ("not up yet / failed"): the
   // handle() retry ignores a suspended AP by design.
   bool apSuspended_ = false;
-  // U-129: the own AP is parked while the sibling transport (Bluetooth) owns the link.
-  // Only linkCapCode() reads it; servingParked_ controls whether the HTTP/WS
-  // stack is active while Bluetooth is live.
-  bool servingParked_ = false;
-  // U-129: millis() when serving was last parked (see WIFI_API_PARK_MIN_MS).
-  unsigned long servingParkedAtMs_ = 0;
   // U-129: the OTHER transport (Bluetooth) is parked by the same arbitration.
   // Only linkCapCode() reads it.
   bool otherLinkParked_ = false;

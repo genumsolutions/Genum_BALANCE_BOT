@@ -147,6 +147,10 @@ void L298NControl::drive(Action action, uint16_t speed) {
 
   // U-132: a stop is immediate and never ramped.
   if (action == Action::STOP) {
+    // 2026-12-22: a REPEATED stop is a no-op. AUTO calls drive(STOP) on every
+    // pass while it waits for gains; re-writing LEDC + the IN pins ~10k times a
+    // second is pure bus churn and can starve the loop.
+    if (applied_ == Action::STOP && !pending_ && !ramping_ && lastDuty_ == 0) return;
     stopNow();
     return;
   }

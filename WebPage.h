@@ -85,6 +85,27 @@ static const char PAGE_HTML[] PROGMEM = R"rawliteral(
     .range-wrap .lim{min-width:26px;text-align:center;font-size:12px;color:#aaa}
     .speed-rail{display:none}
     .small{font-size:11px;color:#aaa;margin-top:2px;text-align:center}
+    /* 2026-12-22: AUTO (balance) panel. Shown in the stage instead of the
+       drive controls; three cards: live telemetry, PID gains, balance point. */
+    .auto-panel{display:none;flex:1;min-height:0;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;padding:4px;align-items:stretch}
+    .auto-card{min-width:0;min-height:0;display:flex;flex-direction:column;gap:6px;border:1px solid #3a3a3a;border-radius:12px;background:#1a1a1a;padding:8px 10px;overflow:hidden}
+    .auto-title{font-size:11px;font-weight:800;letter-spacing:.07em;text-transform:uppercase;color:#9fb0c8}
+    .auto-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+    .auto-tile{min-width:0;border:1px solid #303030;border-radius:8px;background:#222;padding:5px 7px}
+    .auto-tile .k{display:block;font-size:9px;color:#94a3b8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-transform:uppercase;letter-spacing:.04em}
+    .auto-tile .v{display:block;font-size:20px;line-height:1.15;font-weight:800;color:#fff;font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    .auto-row{display:flex;align-items:center;gap:6px;min-width:0}
+    .auto-row label{flex:0 0 34px;font-size:12px;font-weight:700;color:#cbd5e1}
+    .auto-row input{flex:1;min-width:0;height:34px;border-radius:6px;border:1px solid #555;background:#111;color:#fff;font-size:14px;padding:0 8px;font-variant-numeric:tabular-nums}
+    .auto-unit{font-size:10px;color:#94a3b8;flex:0 0 auto}
+    .auto-btn{flex:1;min-width:0;height:36px;border-radius:8px;border:1px solid #555;background:#2b2b2b;color:#fff;font-size:11px;font-weight:800;padding:0 8px;cursor:pointer;white-space:nowrap}
+    .auto-btn.primary{background:#1d4ed8;border-color:#3b82f6}
+    .auto-btn:active{transform:translateY(1px)}
+    .auto-foot{font-size:9px;line-height:1.3;color:#8892a4;margin-top:auto}
+    .auto-live{display:inline-flex;align-items:center;gap:4px;font-size:9px;font-weight:700;color:#94a3b8}
+    .auto-live i{width:6px;height:6px;border-radius:3px;background:#64748b;display:inline-block}
+    .auto-live.on{color:#4ade80}
+    .auto-live.on i{background:#22c55e}
     /* S-14/S-15 orientation ruling (owner 2026-11-23: *"dont have potrait at all
        only gave landscape only by default"*): there is no portrait layout — a
        portrait window shows this notice and nothing else. */
@@ -130,6 +151,9 @@ static const char PAGE_HTML[] PROGMEM = R"rawliteral(
         .range-wrap .val{min-width:38px;font-size:13px;font-weight:700}
         .range-wrap .lim{font-size:10px;color:#888}
         .small{font-size:9px;color:#888;margin-top:1px}
+        .auto-panel{gap:6px;padding:2px}
+        .auto-card{padding:6px 8px;gap:4px}
+        .auto-tile .v{font-size:17px}
         .pads{justify-content:space-between;gap:4px;padding:0 4px}
         .pad{max-width:360px}
         .speed-rail{display:flex;flex-direction:column;align-items:center;justify-content:center;min-width:52px;gap:4px;padding:0 2px}
@@ -168,6 +192,12 @@ static const char PAGE_HTML[] PROGMEM = R"rawliteral(
         .pad{max-width:280px;flex:1 1 0;min-width:0}
         .btn{max-width:96px;font-size:12px;margin:1px;border-radius:12px}
         .small{font-size:8.5px;margin-top:1px}
+        .auto-title{font-size:9.5px}
+        .auto-tile{padding:4px 6px}
+        .auto-tile .v{font-size:14px}
+        .auto-row input{height:30px;font-size:12px}
+        .auto-btn{height:32px;font-size:10px}
+        .auto-row label{flex-basis:28px;font-size:10px}
       }
 @media (orientation:portrait){
         /* The rotate notice is the whole portrait page. */
@@ -207,12 +237,26 @@ static const char PAGE_HTML[] PROGMEM = R"rawliteral(
       // STATE;...;REPLY=<the answer to what this page asked>
       // TEL;Kp:..;Ki:..;Kd:..;OUT:..;OFF:..;ANGLE:..  (auto-mode telemetry)
       if(l.indexOf('TEL;') === 0){
-        var km = l.match(/Kp:([\d.]+)/); if(km) document.getElementById('auto-kp').innerText = km[1];
-        var kim = l.match(/Ki:([\d.]+)/); if(kim) document.getElementById('auto-ki').innerText = kim[1];
-        var kdm = l.match(/Kd:([\d.]+)/); if(kdm) document.getElementById('auto-kd').innerText = kdm[1];
-        var om = l.match(/OUT:(\d+)/); if(om) document.getElementById('auto-out').innerText = om[1];
-        var ofm = l.match(/OFF:([+-]?[\d.]+)/); if(ofm) document.getElementById('auto-off').innerText = ofm[1];
-        var am = l.match(/ANGLE:([+-]?[\d.]+)/); if(am) document.getElementById('auto-angle').innerText = am[1] + '°';
+        var km = l.match(/Kp:([\d.]+)/);
+        var kim = l.match(/Ki:([\d.]+)/);
+        var kdm = l.match(/Kd:([\d.]+)/);
+        var om = l.match(/OUT:(\d+)/);
+        var ofm = l.match(/OFF:([+-]?[\d.]+)/);
+        var am = l.match(/ANGLE:([+-]?[\d.]+)/);
+        if(am) document.getElementById('auto-angle').innerText = am[1] + '°';
+        if(om) document.getElementById('auto-out').innerText = om[1] + '%';
+        if(ofm) document.getElementById('auto-off').innerText = ofm[1] + '°';
+        // The inputs mirror the car's gains while the user is not typing.
+        syncAutoInput('auto-kp-in', km && km[1]);
+        syncAutoInput('auto-ki-in', kim && kim[1]);
+        syncAutoInput('auto-kd-in', kdm && kdm[1]);
+        syncAutoInput('auto-off-in', ofm && ofm[1]);
+        var live = document.getElementById('auto-live');
+        if(live){
+          live.className = 'auto-live on';
+          var lt = document.getElementById('auto-live-txt');
+          if(lt) lt.innerText = 'Live telemetry';
+        }
         return;
       }
       var eq = l.indexOf('REPLY=');
@@ -315,12 +359,19 @@ static const char PAGE_HTML[] PROGMEM = R"rawliteral(
             document.getElementById('status').innerText=j.status;
             document.getElementById('mode').innerText=j.mode_name || j.mode;
             syncMode(j.mode);   // F-57: keep the dropdown equal to car truth
-            var ap=document.getElementById('auto-panel'); if(ap) ap.style.display = (j.mode === 'AUTO') ? '' : 'none';
-            // In AUTO mode the 2WD1M drive pads have no function: hide them and
-            // the speed rail, so only the balance telemetry panel is shown.
-            var pads=document.querySelector('.pads'); if(pads) pads.style.display = (j.mode === 'AUTO') ? 'none' : '';
-            var rail=document.querySelector('.speed-rail'); if(rail) rail.style.display = (j.mode === 'AUTO') ? 'none' : '';
-            var srow=document.querySelector('.speed-row'); if(srow) srow.style.display = (j.mode === 'AUTO') ? 'none' : '';
+            // 2026-12-22: in AUTO the stage swaps the drive controls for the
+            // AUTO panel (telemetry + PID gains + balance point).
+            var isAuto = (j.mode === 'AUTO');
+            var ap=document.getElementById('auto-panel'); if(ap) ap.style.display = isAuto ? 'grid' : 'none';
+            var ctrl=document.querySelector('.controls'); if(ctrl) ctrl.style.display = isAuto ? 'none' : '';
+            if(!isAuto){
+              var live=document.getElementById('auto-live');
+              if(live){
+                live.className='auto-live';
+                var lt=document.getElementById('auto-live-txt');
+                if(lt) lt.innerText='Waiting for telemetry...';
+              }
+            }
             // U-90 (owner override of the U-79 page gate): *"the mode toggle
             // doesnt allows all other comming soon modes to change through the
             // drop down menu, all those are dim please allow those comming
@@ -367,6 +418,7 @@ static const char PAGE_HTML[] PROGMEM = R"rawliteral(
             }
             document.getElementById('conn').innerText=(j.connected === true || j.connected === 'true') ? 'Connected' : 'Disconnected';
             syncSpeed(j.speed);
+            var aspEl=document.getElementById('auto-speed'); if(aspEl) aspEl.innerText=(j.speed!=null)?j.speed:'--';
             document.getElementById('ip').innerText=j.ip || '--';
             document.getElementById('signal').innerText=(j.signal!=null)?j.signal+'%':'--';
             document.getElementById('ssid').innerText=j.ssid || '--';
@@ -446,6 +498,14 @@ static const char PAGE_HTML[] PROGMEM = R"rawliteral(
     }
     function sendCmd(cmd){
       if(ws && ws.readyState===WebSocket.OPEN) ws.send(cmd);
+    }
+    // 2026-12-22: the AUTO input mirror. Never overwrite the field the user is
+    // typing in (document.activeElement), same anti-fight rule as the sliders.
+    function syncAutoInput(id, val){
+      var el = document.getElementById(id);
+      if(!el || val == null || val === '') return;
+      if(document.activeElement === el) return;
+      if(el.value !== val) el.value = val;
     }
     // 2WD1M (owner bench report 2026-12-13: *"the right side steering is moving
     // the motors instead of turning the steering"*). The right pad used to send
@@ -599,9 +659,6 @@ static const char PAGE_HTML[] PROGMEM = R"rawliteral(
       var b = document.getElementById('fsbtn');
       if(b) b.innerText = document.fullscreenElement ? 'Exit full screen' : 'Full screen';
     });
-    function escHtml(s){
-      return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/"/g,'&quot;');
-    }
     function useNetwork(name){
       sendCmd('ROUTERS;USE;' + name);
       switchNote = 'Switching to ' + name + '… this page reconnects when this phone joins ' + name + '.';
@@ -627,8 +684,43 @@ static const char PAGE_HTML[] PROGMEM = R"rawliteral(
       document.getElementById('conn').innerText = 'Switching…';
       sel.value = '';
     }
+    // 2026-12-22 (owner): AUTO panel actions. Each one sends a line the car
+    // already understands (Kp:/Ki:/Kd:/OFF: tokens, CAL:OFFSET). The note says
+    // what was SENT; the live values below confirm what the car runs.
+    function autoNum(id){
+      var el=document.getElementById(id);
+      if(!el) return NaN;
+      return parseFloat(el.value);
+    }
+    function applyAutoPid(){
+      var kp=autoNum('auto-kp-in'), ki=autoNum('auto-ki-in'), kd=autoNum('auto-kd-in');
+      if(isNaN(kp)||isNaN(ki)||isNaN(kd)){ note('Enter Kp, Ki and Kd first.', false); return; }
+      if(kp<0||kp>200||ki<0||ki>50||kd<0||kd>50){ note('Kp 0-200, Ki 0-50, Kd 0-50.', false); return; }
+      sendCmd('Kp:'+kp.toFixed(2)+';Ki:'+ki.toFixed(2)+';Kd:'+kd.toFixed(2));
+      note('PID sent: Kp '+kp.toFixed(2)+' · Ki '+ki.toFixed(2)+' · Kd '+kd.toFixed(2)+'.', true);
+    }
+    function resetAutoPid(){
+      sendCmd('Kp:50.00;Ki:0.80;Kd:3.50');
+      note('Default PID sent: Kp 50.00 · Ki 0.80 · Kd 3.50.', true);
+    }
+    function applyAutoOffset(){
+      var off=autoNum('auto-off-in');
+      if(isNaN(off)){ note('Enter the balance offset in degrees first.', false); return; }
+      if(off<-90||off>90){ note('Offset must be between -90 and +90 degrees.', false); return; }
+      sendCmd('OFF:'+off.toFixed(2));
+      note('Balance offset sent: '+off.toFixed(2)+'°.', true);
+    }
+    function calibrateAutoOffset(){
+      sendCmd('CAL:OFFSET');
+      note('Calibrating the balance point - keep the bot still.', true);
+    }
     window.onload=function(){
       setTimeout(initWebSocket, 300);  // T-51: 300 ms WS startup delay (avoids reconnect burst)
+      var ab;
+      ab=document.getElementById('auto-apply-pid'); if(ab) ab.addEventListener('click', applyAutoPid);
+      ab=document.getElementById('auto-reset-pid'); if(ab) ab.addEventListener('click', resetAutoPid);
+      ab=document.getElementById('auto-apply-off'); if(ab) ab.addEventListener('click', applyAutoOffset);
+      ab=document.getElementById('auto-cal-off'); if(ab) ab.addEventListener('click', calibrateAutoOffset);
       attachHold('btn-forward','forward');
       attachHold('btn-left','left');
       attachHold('btn-stop','stop');
@@ -797,20 +889,39 @@ static const char PAGE_HTML[] PROGMEM = R"rawliteral(
         </div>
 
       </div>
-    </div>
-
-    <div id='auto-panel' style='display:none;margin-top:8px;padding:8px;border:1px solid #444;border-radius:6px;background:#1a1a1a'>
-      <div style='font-size:12px;font-weight:700;color:#eee;margin-bottom:6px'>AUTO (balance) telemetry</div>
-      <div style='display:flex;gap:12px;flex-wrap:wrap;font-size:11px;color:#ccc'>
-        <span>Angle: <b id='auto-angle'>--</b></span>
-        <span>OUT: <b id='auto-out'>--</b></span>
-        <span>Kp: <b id='auto-kp'>--</b></span>
-        <span>Ki: <b id='auto-ki'>--</b></span>
-        <span>Kd: <b id='auto-kd'>--</b></span>
-        <span>OFF: <b id='auto-off'>--</b></span>
-      </div>
-      <div style='margin-top:6px;display:flex;gap:6px;flex-wrap:wrap'>
-        <button type='button' onclick="sendCmd('CFG;Kp:12.00;Ki:3.000;Kd:1.000;OUT:0;OFF:+0.00')" style='height:30px;padding:0 10px;border-radius:4px;border:1px solid #555;background:#222;color:#fff;font-size:11px;cursor:pointer'>Reset PID</button>
+      <!-- 2026-12-22 (owner): AUTO (balance) panel - replaces the drive controls
+           while the car is in AUTO. Three cards: live telemetry, editable PID
+           gains, balance point. Values come from the car's TEL; line. -->
+      <div id='auto-panel' class='auto-panel'>
+        <div class='auto-card'>
+          <div class='auto-title'>Telemetry</div>
+          <div class='auto-grid'>
+            <div class='auto-tile'><span class='k'>Tilt angle</span><span class='v' id='auto-angle'>--</span></div>
+            <div class='auto-tile'><span class='k'>Output</span><span class='v' id='auto-out'>--</span></div>
+            <div class='auto-tile'><span class='k'>Speed</span><span class='v' id='auto-speed'>--</span></div>
+            <div class='auto-tile'><span class='k'>Offset</span><span class='v' id='auto-off'>--</span></div>
+          </div>
+          <span id='auto-live' class='auto-live'><i></i><span id='auto-live-txt'>Waiting for telemetry...</span></span>
+        </div>
+        <div class='auto-card'>
+          <div class='auto-title'>PID gains</div>
+          <div class='auto-row'><label for='auto-kp-in'>Kp</label><input id='auto-kp-in' type='number' inputmode='decimal' step='0.1' min='0' max='200' placeholder='--'/></div>
+          <div class='auto-row'><label for='auto-ki-in'>Ki</label><input id='auto-ki-in' type='number' inputmode='decimal' step='0.01' min='0' max='50' placeholder='--'/></div>
+          <div class='auto-row'><label for='auto-kd-in'>Kd</label><input id='auto-kd-in' type='number' inputmode='decimal' step='0.1' min='0' max='50' placeholder='--'/></div>
+          <div class='auto-row'>
+            <button type='button' class='auto-btn primary' id='auto-apply-pid'>Apply PID</button>
+            <button type='button' class='auto-btn' id='auto-reset-pid'>Defaults</button>
+          </div>
+        </div>
+        <div class='auto-card'>
+          <div class='auto-title'>Balance point</div>
+          <div class='auto-row'><label for='auto-off-in'>OFF</label><input id='auto-off-in' type='number' inputmode='decimal' step='0.1' min='-90' max='90' placeholder='--'/><span class='auto-unit'>deg</span></div>
+          <div class='auto-row'>
+            <button type='button' class='auto-btn' id='auto-apply-off'>Set offset</button>
+            <button type='button' class='auto-btn' id='auto-cal-off'>Calibrate</button>
+          </div>
+          <div class='auto-foot'>Calibrate keeps the bot still for about 1 s and stores the measured lean.</div>
+        </div>
       </div>
     </div>
     <p class='small'>Speed 100&#8211;255 (car floor). Hold a button to move; release to stop.</p>

@@ -327,7 +327,10 @@ void setup() {
       // Own hotspot is the active network: nothing is owed to a router, so
       // clear any owed/queued join (keeps Bluetooth from being parked by a
       // join that is not running).
-      if (!webServerComm.hasStoredWifi()) webServerComm.resetJoinState();
+      // 2026-12-22 (owner): only a car that is actually ON the router (routerWanted)
+      // owes a rejoin. A saved router that the car is not using must never make a
+      // link drop or a Bluetooth session switch the car to that router.
+      if (!webServerComm.routerWanted()) webServerComm.resetJoinState();
       // Bring the hotspot + page back when no Bluetooth client still owns the
       // link; otherwise the arbitrate pass restores it after the BT drop.
       if (!btUp || !btComm.connected()) {
@@ -336,15 +339,14 @@ void setup() {
         // "Bluetooth connect timed out" report). Instead bring the hotspot up
         // without a rejoin, let Bluetooth advertise, and start the rejoin later
         // from loop() once Bluetooth has had its chance (or it never connects).
-        if (droppingWifi && webServerComm.hasStoredWifi()) {
+        if (droppingWifi && webServerComm.routerWanted()) {
           webServerComm.setRejoinSuppressed(true);
         }
         webServerComm.radioOnAfterBt();
         webServerComm.setRejoinSuppressed(false);
         webServerComm.radioDown_ = false;
         webServerComm.resumeAP();
-        webServerComm.restoreServingAfterBt();
-        if (droppingWifi && webServerComm.hasStoredWifi()) {
+        if (droppingWifi && webServerComm.routerWanted()) {
           rejoinDeferred = true;
           rejoinDeferredUntil = millis() + 8000;
           Serial.println("[LINK] router rejoin deferred 8s for Bluetooth");
@@ -506,6 +508,10 @@ void setup() {
       modeManager.getAutoControl()->applyReceivedTelemetry(persisted, false);
       Serial.println("[BOOT] AUTO params loaded from NVS");
     } else {
+      // 2026-12-22: the built-in gains ARE the defaults. Without this the
+      // controller stayed "not initialised" and AUTO did nothing (motors stopped,
+      // no telemetry) until a PID line arrived.
+      modeManager.getAutoControl()->applyDefaults(false);
       Serial.println("[BOOT] No saved AUTO params; using defaults");
     }
   }
@@ -698,7 +704,6 @@ static void arbitrateLinkOwnership() {
       webServerComm.radioDown_ = false;
         wifiParked = false;
       }
-      webServerComm.restoreServingAfterBt();
       webServerComm.setOtherLinkParked(true);
       Serial.printf("[LINK] Wi-Fi owns the link - Bluetooth parked until disconnect "
                     "(free=%u)\n",
@@ -734,7 +739,6 @@ static void arbitrateLinkOwnership() {
     webServerComm.radioOnAfterBt();
     wifiParked = false;
   }
-  webServerComm.restoreServingAfterBt();
   if (btParked) {
     // Cleared, not raised here: the transport-enforcement chain below owns every
     // BT raise (it applies the idempotent ensureBtAdvertising() retry), and two
@@ -832,7 +836,7 @@ void loop() {
       rejoinDeferred = false;
     } else if (millis() >= rejoinDeferredUntil) {
       rejoinDeferred = false;
-      if (webServerComm.hasStoredWifi()) {
+      if (webServerComm.routerWanted()) {
         webServerComm.rejoinNetwork();
         Serial.println("[LINK] deferred router rejoin starting");
       }
@@ -1008,7 +1012,8 @@ void loop() {
 
   if (ESP.getFreeHeap() < HEAP_CRITICAL_BYTES) {
     static uint32_t lastHeapStopMs = 0;
-    Serial.printf("[EMERGENCY] Low heap %d — stopping motors\n", ESP.getFreeHeap());
+    Serial.printf("[EMERGENCY] Low heap %u — stopping motors\n",
+                  static_cast<unsigned>(ESP.getFreeHeap()));
     motor.drive(Action::STOP, 0);
     if (modeManager.getAutoControl()) modeManager.getAutoControl()->resetFall();
     if (millis() - lastHeapStopMs >= 250) {

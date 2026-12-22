@@ -40,8 +40,6 @@ public:
   void flush() override;
   bool connected() override;
 
-  unsigned long getLastActivityMs() const { return lastActivityMs; }
-
 private:
   // 2026-12-01 (owner bench: "the car shows connected but the app never sees
   // it"): liveness is PROGRESS IN EITHER DIRECTION, measured from the moment

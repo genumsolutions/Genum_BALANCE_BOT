@@ -45,7 +45,8 @@ static volatile bool g_apStationSeen = false;
 static void logDhcpsState(const char* tag) {
   esp_netif_t* ap = esp_netif_get_handle_from_ifkey("WIFI_AP_DEF");
   if (!ap) {
-    Serial.printf("[DHCPS] %s no netif (heap=%u)\n", tag, ESP.getFreeHeap());
+    Serial.printf("[DHCPS] %s no netif (heap=%u)\n", tag,
+                  static_cast<unsigned>(ESP.getFreeHeap()));
     return;
   }
   esp_netif_dhcp_status_t st = ESP_NETIF_DHCP_INIT;
@@ -72,18 +73,21 @@ void WebServerComm::boardIdHex(char* out, size_t outLen) {
 }
 
 WebServerComm::WebServerComm()
-  : cmdHead(0), cmdTail(0), cmdCount(0), readPos(0),
-  connectingPending_(false), pendingRejoin_(false), rejoinSuppressed_(false), retryBeginPending_(false), rejoinFromRouter_(false), connectStartMs_(0), lastWifiRetryMs_(0),
-  staRetryCount_(0), staGiveUpLogged_(false), lastApRetryMs_(0),
-  mdnsRunning_(false), rejoinStep_(REJOIN_STEP_IDLE), modeWaitStartMs_(0), modeDropAttempts_(0), staConnectedAtMs_(0), staTimeoutMs_(WIFI_STA_TIMEOUT_MS), staRetryCap_(STA_MAX_RETRIES),
-  scanPending_(false), scanBusy_(false), scanStartMs_(0), scanWaitMs_(0), scanCount_(0),
+  : staConnectedAtMs_(0), rejoinStep_(REJOIN_STEP_IDLE), modeWaitStartMs_(0), modeDropAttempts_(0),
+    staTimeoutMs_(WIFI_STA_TIMEOUT_MS), staRetryCap_(STA_MAX_RETRIES), mdnsRunning_(false),
+    cmdHead(0), cmdTail(0), cmdCount(0), readPos(0),
+    connectingPending_(false), pendingRejoin_(false), rejoinSuppressed_(false),
+    rejoinFromRouter_(false), retryBeginPending_(false), connectStartMs_(0), lastWifiRetryMs_(0),
+    staRetryCount_(0), staGiveUpLogged_(false), lastApRetryMs_(0),
     serverRunning(false), startedAsAP(false), apRunning_(false), apTxPowerLow_(false),
-    modeManager(nullptr), pendingModeAtMs(0)
+    modeManager(nullptr),
+    scanPending_(false), scanBusy_(false), scanStartMs_(0), scanWaitMs_(0), scanCount_(0),
+    pendingModeAtMs(0)
 {
   for (size_t i = 0; i < CMD_QUEUE_LEN; ++i) cmdQueue[i][0] = '\0';
   pendingModeBuf[0] = '\0';
   hasStoredWifi_ = false;
-  // S-02: the boot join window opens at construction and closes on the first
+  routerWanted_ = false;
   // real join verdict - not on the first WIFICFG, or saving a router would
   // re-open it while the car is already running.
   bootJoinPending_ = true;
@@ -838,7 +842,8 @@ bool WebServerComm::handleRouterCommand(const char* cmd) {
   char reply[160] = "";
   const char* rest = cmd + 7;
 
-  if (rest[0] == '\0' || rest[0] == ';' && (rest[1] == '\0' || strncasecmp(rest, ";LIST", 5) == 0)) {
+  if (rest[0] == '\0' ||
+      (rest[0] == ';' && (rest[1] == '\0' || strncasecmp(rest, ";LIST", 5) == 0))) {
     // ROUTERS / ROUTERS;LIST — names only, never passwords. T-66: the car's
     // OWN network leads the list first while in webserver mode (protected).
     strcpy(reply, "ROUTERS");
@@ -1885,6 +1890,10 @@ void WebServerComm::rejoinNetwork() {
   // closes it when the join lands, it runs out, or Wi-Fi is turned off).
   switchStartMs_ = hasStoredWifi_ ? millis() : 0;
   pendingRejoin_ = hasStoredWifi_;
+  // 2026-12-22: an EXPLICIT rejoin request is what makes a router the active
+  // target. Only this flag lets a later link drop / Bluetooth session put the
+  // car back on that router (see routerWanted()).
+  routerWanted_ = hasStoredWifi_;
   staRetryCount_ = 0;
   staGiveUpLogged_ = false;
   staRetryDeferLogged_ = false;
@@ -2014,6 +2023,7 @@ bool WebServerComm::staJoinInProgress() const {
 // Wi-Fi join to the link arbiter.
 void WebServerComm::resetJoinState() {
   pendingRejoin_ = false;
+  routerWanted_ = false;
   connectingPending_ = false;
   retryBeginPending_ = false;
   rejoinStep_ = REJOIN_STEP_IDLE;
@@ -2098,6 +2108,7 @@ void WebServerComm::abandonSwitchOnLowHeap() {
   connectingPending_ = false;
   retryBeginPending_ = false;
   pendingRejoin_ = false;
+  routerWanted_ = hasStoredWifi_ && (WiFi.status() == WL_CONNECTED);
   // HONEST: the radio was never touched, so the car is exactly where it was —
   // on the router if the STA still reports connected, on its own hotspot
   // otherwise. Reusing rejoinNetwork()'s optimistic "startedAsAP = true" here
@@ -2141,6 +2152,8 @@ void WebServerComm::giveUpStepMachine() {
       noteRadioStep("giveup/softAP");
       apRunning_ = false;
       startOwnAP();
+      pendingRejoin_ = false;
+      routerWanted_ = false;
       // U-105: no parked flag to clear — parking was removed with the
       // power-save switch; the beacon is simply back up.
       giveUpStep_ = GIVEUP_IDLE;
@@ -2543,8 +2556,6 @@ void WebServerComm::stop() {
   FW_LOG_VERBOSE("Free heap after stop: %d\n", static_cast<int>(ESP.getFreeHeap()));
 }
 
-bool WebServerComm::isRunning() const { return serverRunning; }
-
 // v1.0.1: differentiated link truth for the OLED.
 bool WebServerComm::hasWsClients() { return ws.connectedClients() > 0; }
 
@@ -2630,7 +2641,7 @@ void WebServerComm::radioOffForBt() {
   retryBeginPending_ = false;
   bootScanArmed_ = false;
   bootScanKicked_ = false;
-  pendingRejoin_ = hasStoredWifi_ && !staGiveUpLogged_ &&
+  pendingRejoin_ = routerWanted_ && hasStoredWifi_ && !staGiveUpLogged_ &&
                    staRetryCount_ < staRetryCap_;
   suspendAP();
   WiFi.disconnect(true);
@@ -2669,7 +2680,7 @@ void WebServerComm::radioOnAfterBt() {
   if (rejoinSuppressed_) {
     pendingRejoin_ = false;
   }
-  if (pendingRejoin_ && hasStoredWifi_) {
+  if (pendingRejoin_ && routerWanted_ && hasStoredWifi_) {
     lastWifiRetryMs_ = millis();
     rejoinNetwork();
   } else {
@@ -2890,6 +2901,7 @@ void WebServerComm::handle() {
     if (WiFi.status() == WL_CONNECTED) {
       connectingPending_ = false;
       pendingRejoin_ = false;
+      routerWanted_ = hasStoredWifi_;
       startedAsAP = false;
       rejoinFromRouter_ = false;
       staRetryCount_ = 0;
@@ -3036,6 +3048,11 @@ void WebServerComm::handle() {
       staGiveUpLogged_ = true;
       startedAsAP = true;
       rejoinFromRouter_ = false;
+      // 2026-12-22: the car settled on its own hotspot. It is no longer wanted
+      // on the router, so a later Bluetooth session or link drop must not send
+      // it hopping back to that router by itself.
+      pendingRejoin_ = false;
+      routerWanted_ = false;
       giveUpStep_ = GIVEUP_DISCONNECT;
       updateExtraInfo();
       // R-16/pronto: immediate STATE so the remote + app drop the stale SSID
@@ -4294,31 +4311,3 @@ bool WebServerComm::apStationPresent() {
   return g_apStationSeen;
 }
 
-void WebServerComm::parkServingForBt() {
-  if (servingParked_) return;
-  servingParked_ = true;
-  servingParkedAtMs_ = millis();
-  if (serverRunning) {
-    server.stop();
-    serverRunning = false;
-  }
-  ws.close();
-  ws.disconnect();
-  stopMdns();
-  Serial.printf("[LINK] BT live - HTTP/WS/mDNS parked, beacon kept (free=%u)\n", static_cast<unsigned>(ESP.getFreeHeap()));
-}
-
-void WebServerComm::restoreServingAfterBt() {
-  if (!servingParked_) return;
-  servingParked_ = false;
-  servingParkedAtMs_ = 0;
-  if (!wifiEnabled_ || apSuspended_) return;
-  lastApRetryMs_ = millis() - AP_RETRY_INTERVAL_MS;
-  if (!serverRunning) {
-    server.begin();
-    serverRunning = true;
-    ws.begin();
-  }
-  if (!mdnsRunning_ && !mdnsPending_) startMdns();
-  Serial.printf("[LINK] serving restored - page/WS back up (free=%u)\n", static_cast<unsigned>(ESP.getFreeHeap()));
-}

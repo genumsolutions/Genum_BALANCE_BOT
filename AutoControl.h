@@ -28,6 +28,9 @@ public:
   // persist=false is for values just loaded from NVS: no write-back, no
   // persist task allocation during boot (keeps ~3 kB heap free for the radios).
   void setPID(float kp, float ki, float kd, bool persist = true);
+  // 2026-12-22: load the built-in fallback gains (FALLBACK_KP/KI/KD, offset 0)
+  // so AUTO mode works with its defaults instead of waiting for a PID line.
+  void applyDefaults(bool persist = true);
   void getPIDGains(float &kp, float &ki, float &kd) const;
   void setImuOffset(float off);
   float getImuOffset() const;
@@ -39,11 +42,6 @@ public:
   int getLastOut() const;
   bool isParamsInitialized() const;
 
-  void setObstacleCallback(bool (*cb)());
-  bool hasObstacle() const;
-
-  bool loadParamsIfExists(PersistedParams &p);
-  void saveParams(const PersistedParams &p);
   void persistParamsIfDue(unsigned long now);
 
   // persist=false: value came from NVS at boot; do not write it back.
@@ -76,7 +74,6 @@ private:
   unsigned long lastPersistMs_;
 
   bool hasFallen_;
-  bool (*obstacleCb_)();
 
   float computePID(float error, float dt);
   bool readRawAccelGyro(float &ax, float &ay, float &az, float &gx, float &gy, float &gz);
