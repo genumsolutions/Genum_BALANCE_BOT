@@ -1716,6 +1716,27 @@ void WebServerComm::init() {
     server.send(200, "text/plain", body);
   });
 
+  // Captive-portal helpers: answer the connectivity probes Android/iOS/Windows
+  // send when they join an open AP. Returning 204 (or the expected body) makes
+  // the OS believe the network has internet, so it KEEPS the connection to
+  // BalanceBot_WiFi instead of auto-dropping it for mobile data.
+  server.on("/generate_204", [this]() {
+    armHttpGuard();
+    server.send(204, "text/plain", "");
+  });
+  server.on("/gen_204", [this]() {
+    armHttpGuard();
+    server.send(204, "text/plain", "");
+  });
+  server.on("/hotspot-detect.html", [this]() {
+    armHttpGuard();
+    server.send(200, "text/html", "<html><body>Success</body></html>");
+  });
+  server.on("/connecttest.txt", [this]() {
+    armHttpGuard();
+    server.send(200, "text/plain", "Microsoft Connect Test");
+  });
+
   setupWebSocket();
 }
 
