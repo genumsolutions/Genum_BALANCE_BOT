@@ -352,6 +352,17 @@ void setup() {
           Serial.println("[LINK] router rejoin deferred 8s for Bluetooth");
         }
       }
+      // Re-advertise Bluetooth promptly after ANY explicit drop so the phone can
+      // switch methods without waiting for the loop's retry cadence. A Wi-Fi
+      // drop leaves Bluetooth stopped (it was parked while Wi-Fi owned the
+      // link), and the app dials Bluetooth right after the drop; waiting left it
+      // off-air, the app's native connect hung, and the next dial hit
+      // ALREADY_CONNECTING ("already attempting").
+      if (droppingBt || droppingWifi) {
+        delay(200);
+        btUp = btComm.begin();
+        Serial.printf("[LINK] Bluetooth re-advertised after drop=%d\n", btUp ? 1 : 0);
+      }
       modeManager.onLinkLost();
       modeManager.queueReply("LINK;DROPPED");
       modeManager.sendState();
@@ -621,7 +632,7 @@ static void maybeCheckSupplyAndBTWatchdog() {
 // whole uptime.
 static bool ensureBtAdvertising() {
   if (btComm.isStarted()) return true;
-  static constexpr unsigned long BT_BEGIN_RETRY_MS = 2000;
+  static constexpr unsigned long BT_BEGIN_RETRY_MS = 500;
   static unsigned long lastAttemptMs = 0;
   const unsigned long now = millis();
   if (now - lastAttemptMs < BT_BEGIN_RETRY_MS) return false;
@@ -733,6 +744,15 @@ static void arbitrateLinkOwnership() {
   if (linkIdleSinceMs == 0) {
     linkIdleSinceMs = now;
     return;
+  }
+  // 2026-12-23: when Wi-Fi drops and Bluetooth was parked, bring Bluetooth back
+  // immediately instead of waiting LINK_OWNER_HOLD_MS. The owner switches methods
+  // right after a disconnect, and the hold kept Bluetooth stopped long enough
+  // for the app to time out ("already attempting"). Wi-Fi radio still waits for
+  // the hold so a brief drop does not churn the hotspot.
+  if (btParked) {
+    btParked = false;
+    Serial.println("[LINK] Bluetooth un-parked immediately after Wi-Fi drop");
   }
   if (now - linkIdleSinceMs < LINK_OWNER_HOLD_MS) return;
   if (wifiParked || webServerComm.radioDown()) {

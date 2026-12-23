@@ -2646,6 +2646,7 @@ void WebServerComm::radioOffForBt() {
   suspendAP();
   WiFi.disconnect(true);
   WiFi.mode(WIFI_OFF);
+  delay(200);  // let the Wi-Fi driver fully stop before re-init (avoids netstack cb reg 12308)
   radioDown_ = true;
   Serial.printf("[LINK] Wi-Fi radio OFF - Bluetooth owns the link (free=%u)\n",
                 static_cast<unsigned>(ESP.getFreeHeap()));
@@ -2658,6 +2659,7 @@ void WebServerComm::radioOnAfterBt() {
   // One driver bring-up only: mode() + startOwnAP() once, then reopen the
   // HTTP/WS servers directly. Calling resumeAP() here used to run mode() and
   // startOwnAP() a SECOND time, collapsing heap and freezing/restarting the car.
+  delay(100);  // ensure the previous WIFI_OFF has settled (avoids netstack cb reg 12308)
   WiFi.mode(WIFI_AP_STA);
   startOwnAP();
   apSuspended_ = false;

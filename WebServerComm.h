@@ -248,7 +248,7 @@
 // four seconds after the owner had already left. The owner's rule is "both open
 // the moment the car is free", so the hold is now a same-tick debounce only: it
 // absorbs loop churn, not a human-visible pause.
-#define LINK_OWNER_HOLD_MS 250ul
+#define LINK_OWNER_HOLD_MS 2000ul
 // U-121 Phase E (owner 2026-10-23 -- "the heap drops from 109 KB to 15 KB if
 // the Bluetooth is turned on and the WiFi drop after that and the car
 // freezes"): the STA RETRY loop is the churn that eats the last kilobytes.
