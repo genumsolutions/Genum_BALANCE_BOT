@@ -7,8 +7,11 @@ Updated: 2026-12-23 (FW 1.0.13)
 - New project built from `Genum_2WD1M_CAR_NEW` (4.0.4 source) for the **old
   self-balance car hardware**. Renamed everywhere to **Balance Bot**.
 - **FW_VERSION = 1.0.13** (`Config.h`). 1.0.13 source is committed and pushed
-  (`b4178d5`); the 1.0.13 binary is built but NOT flashed yet (USB port was
-  gone at the end of the session). 1.0.12 is what was flashed and device-tested.
+  (`b4178d5`); **flashed app-only at 0x10000 on COM3 (MAC 3c:e9:0e:41:d8:fc,
+  hash verified) on 2026-12-23.** Boot: FW_VERSION=1.0.13, MPU6050 OK, boot
+  router join succeeded (nijandangal_2.4, 192.168.1.78), Bluetooth held during
+  join then advertised, both links up (~17 KB heap), 0 crashes. Connection
+  switching (LINK;DROP;WIFI, ROUTERS;USE own AP) verified over WebSocket.
 - **Connection fixes 1.0.11-1.0.13** (see `TRACKS/SESSION-2026-12-23-LINK.md`):
   Bluetooth re-advertises immediately after any explicit link drop, faster BT
   retry (500 ms), BT un-parks at once when Wi-Fi drops, Wi-Fi radio holds 2 s
