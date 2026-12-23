@@ -992,6 +992,14 @@ void ModeManager::sendStateOn(CommInterface& comm) {
       const int pct = map(constrain(rssi, -100, -50), -100, -50, 0, 100);
       snprintf(tKeys + strlen(tKeys), sizeof(tKeys) - strlen(tKeys), ";SIG=%d", pct);
       snprintf(tKeys + strlen(tKeys), sizeof(tKeys) - strlen(tKeys), ";RSSI=%d", rssi);
+      // RSSI diagnostic: throttled serial log for diagnosing unstable Wi-Fi.
+      static unsigned long lastRssiLogMs = 0;
+      if (millis() - lastRssiLogMs >= 10000UL) {
+        lastRssiLogMs = millis();
+        FW_LOG("[RSSI] rssi=%d pct=%d heap=%u max=%u\n", rssi, pct,
+               static_cast<unsigned>(ESP.getFreeHeap()),
+               static_cast<unsigned>(ESP.getMaxAllocHeap()));
+      }
     }
     snprintf(tKeys + strlen(tKeys), sizeof(tKeys) - strlen(tKeys), ";RST=%s", ci.label);
     snprintf(tKeys + strlen(tKeys), sizeof(tKeys) - strlen(tKeys), ";BC=%lu",
