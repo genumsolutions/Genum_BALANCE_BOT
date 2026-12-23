@@ -1,26 +1,27 @@
-# TRACKS — Genum_2WD1M_CAR_NEW (INDEX)
+# TRACKS — Genum_BALANCE_BOT (INDEX)
 
 > Per-project tracking layer. Updated BEFORE and AFTER every session that touches this repo.
 > **Read this file first, then `FAILSAFE.md`. Do not trust a dated paragraph over `Config.h`.**
 
-**Current firmware: `3.0.4`** (`Config.h:FW_VERSION` is the single source of truth).
-**State: source complete, gates green, NOT device-verified** (F-61 — a green gate is never
-evidence that a car behaves).
+**Current firmware: `1.0.13`** (`Config.h:FW_VERSION` is the single source of truth).
+**State: source complete, gates green, NOT device-verified for 1.0.13** (F-61 — a green gate is never
+evidence that a car behaves). 1.0.12 was flashed and device-tested; 1.0.13 is built and pushed but
+not flashed yet.
 
-## What is current (2026-12-01, the link round)
+## What is current (2026-12-23, the link round)
 
-- Liveness is real for Bluetooth: the socket counts as alive from **attachment**, fed by a byte in
-  either direction, with `BT_SPP_STALL_MS` (6 s) as the window. A dead-but-attached socket can no
-  longer report connected forever.
-- One final `STATE` goes out on the loss edge, so both surfaces show the drop in the same tick.
-- `LINK_OWNER_HOLD_MS` is 250 ms: the car offers the other method again almost immediately.
+- **Free means both methods offered, one method while connected.** BT owner turns the Wi-Fi radio
+  OFF; Wi-Fi owner stops Bluetooth. After an explicit drop, both reopen.
+- `LINK_OWNER_HOLD_MS` is 2000 ms; when Wi-Fi drops, Bluetooth un-parks at once.
+- Bluetooth re-advertises immediately after any explicit link drop (BT or Wi-Fi), retry 500 ms.
+- The boot router auto-join runs even with Bluetooth enabled (BT is held while `bootJoinBusy()`
+  resolves the join). Risk to verify: free state on a router is AP+STA+BT.
 - **A flash no longer wipes anything.** `markFirmwareVersion()` only records `bootcfg/fw_mark`.
-  `FACTORY;RESET` is the only wipe. The car returns to its last used network after an upload.
-- The app's settings menu no longer carries the Wi-Fi/Bluetooth off switches, and its drive deck
-  locks when the car goes silent.
+  `FACTORY;RESET` is the only wipe.
+- Details, root causes and open device tests: `SESSION-2026-12-23-LINK.md` and `HANDOFF.md`.
 
-Open work, rulings and the five acceptance rows for the next bench session:
-`../../organize/todo/2026-12-01-link-round.md`. Do-not-break invariants 16–21: `FAILSAFE.md`.
+Do-not-break invariants: `FAILSAFE.md`. Gates: `node tools/check-firmware-contract.mjs`,
+`node tools/check-webpage-js.mjs`.
 
 ## Files
 

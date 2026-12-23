@@ -1,12 +1,20 @@
 # Balance Bot (`Genum_BALANCE_BOT`) — handoff for the next agent
 
-Updated: 2026-12-20 (FW 1.0.2)
+Updated: 2026-12-23 (FW 1.0.13)
 
 ## Snapshot
 
 - New project built from `Genum_2WD1M_CAR_NEW` (4.0.4 source) for the **old
   self-balance car hardware**. Renamed everywhere to **Balance Bot**.
-- **FW_VERSION = 1.0.2** (`Config.h`).
+- **FW_VERSION = 1.0.13** (`Config.h`). 1.0.13 source is committed and pushed
+  (`b4178d5`); the 1.0.13 binary is built but NOT flashed yet (USB port was
+  gone at the end of the session). 1.0.12 is what was flashed and device-tested.
+- **Connection fixes 1.0.11-1.0.13** (see `TRACKS/SESSION-2026-12-23-LINK.md`):
+  Bluetooth re-advertises immediately after any explicit link drop, faster BT
+  retry (500 ms), BT un-parks at once when Wi-Fi drops, Wi-Fi radio holds 2 s
+  (LINK_OWNER_HOLD_MS), pauses around Wi-Fi stop/start remove the ESP-IDF
+  netstack 12308 error, and the boot router auto-join now runs even when
+  Bluetooth is enabled (BT held during the join).
 - **AUTO mode** ported from the old `Genum_SELF_BALANCE_CAR` v1.2.6.
 - **Live modes:** `2WD1M` + `AUTO` (CAPS `AUTO:LIVE`, `2WD1M:LIVE`; all other
   modes stay `CS`). The physical button cycles through ALL modes.
@@ -156,6 +164,27 @@ recipe (same as the 2WD1M repo):
   were renamed to this sketch; they are the authoritative source gates.
 - Keys pasted in earlier chat still need rotation (GitHub PAT, Supabase
   service-role, Expo token, Google client secret).
+
+## 1.0.11-1.0.13 changes (2026-12-23)
+
+- `.ino` LINK;DROP handler: re-advertise Bluetooth after ANY explicit drop
+  (`droppingBt || droppingWifi`), not only after a BT drop. A Wi-Fi drop left
+  BT stopped, so the app's dial hung and later showed "already attempting".
+- `ensureBtAdvertising()` retry 2000 ms -> 500 ms.
+- `arbitrateLinkOwnership()`: clear `btParked` immediately when Wi-Fi drops
+  instead of waiting the hold; Wi-Fi radio still waits `LINK_OWNER_HOLD_MS`.
+- `WebServerComm.h`: `LINK_OWNER_HOLD_MS` 250 ms -> 2000 ms.
+- `WebServerComm.cpp`: 200 ms pause after `WiFi.mode(WIFI_OFF)` and 100 ms
+  before `WiFi.mode(WIFI_AP_STA)` (removes the netstack 12308 re-init error).
+- `armBootAutoJoin()`: removed the `btEnabled_` early return (1.0.13). The boot
+  join runs while classic BT is held by `bootJoinBusy()`; BT starts after the
+  join resolves. Device risk to watch: free state on a router is AP+STA+BT
+  (~15-22 kB heap). If DHCP/SPP stalls there, reconsider parking the own AP
+  while STA is joined.
+- Device evidence (1.0.12, COM5): BT reconnect cycles and own-hotspot reconnect
+  cycles worked; first BT connect after a Wi-Fi drop still showed "already
+  attempting" on the phone app (old JS bundle - the OTA publish had failed at
+  expo-doctor; fixed and OTA published 2026-12-23).
 
 ## Milestones
 
