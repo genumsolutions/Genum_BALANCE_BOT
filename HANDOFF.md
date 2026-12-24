@@ -1,8 +1,15 @@
 # Balance Bot (`Genum_BALANCE_BOT`) — handoff for the next agent
 
-Updated: 2026-12-24 (FW 1.0.14 source; 1.0.13 flashed)
+Updated: 2026-12-24 (FW 1.0.14 flashed)
 
-## Update 2026-12-24 (FW 1.0.14, NOT flashed)
+## Update 2026-12-24 (FW 1.0.14 FLASHED on COM5)
+- 1.0.14 flashed app-only at 0x10000 on COM5 (MAC 3c:e9:0e:41:d8:fc, hash verified).
+  Boot log `.tmp/bot-boot-1014.log`: `FW_VERSION=1.0.14`, MPU6050 OK, boot router
+  join nijandangal_2.4 -> 192.168.1.78 (adopted last-good; stored router was wiped
+  by the old 1.0.13 clean slate - save it once in the page), BT up after join.
+  Build: `build_out_1014/Genum_BALANCE_BOT.ino.bin`, sha256 `fd4d6478...ba9c10`.
+- Remaining: device tests (router save + reboot, status line changes, OLED,
+  phone mirror, BT reconnect).
 - Removed the one-shot clean-slate wipe in `Genum_BALANCE_BOT.ino` (invariant 19:
   firmware version changes never erase stored data; FACTORY;RESET is the only wipe).
   See `TRACKS/SESSION-2026-12-24-FIXES.md`.

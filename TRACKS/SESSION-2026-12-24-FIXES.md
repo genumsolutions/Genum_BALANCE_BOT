@@ -31,13 +31,25 @@ the workspace root.
   with core 4.0.0: EXIT=0, 1,944,594 bytes (61%), globals 82,120 bytes (25%).
   Log: `organize/logs/bot-compile-2026-12-24.log`.
 
-## Not verified (device)
+## Flashed 2026-12-24
 
-- Flash 1.0.14 app-only at 0x10000 (MAC 3c:e9:0e:41:d8:fc; check COM port).
-- Save router -> reboot -> confirms rejoin; toggle remember-router OFF -> stays on
-  own AP.
+- 1.0.14 app-only at 0x10000 on COM5, MAC `3c:e9:0e:41:d8:fc` confirmed, hash
+  verified, 117.9 s. Image: `Genum_BALANCE_BOT/build_out_1014/Genum_BALANCE_BOT.ino.bin`
+  (1,944,752 B, sha256 `fd4d647837b859971c73636b24724911c54d3ce2e2e6b971ca1df3a933ba9c10`).
+- Boot log (`.tmp/bot-boot-1014.log`): `FW_VERSION=1.0.14`, `MPU6050 init: OK`,
+  boot router join `nijandangal_2.4` -> 192.168.1.78 (note: `(no stored)` - the
+  old 1.0.13 clean-slate had wiped the stored router; save a router once in the
+  page now), BT advertised after join, heap ~23 KB, links up.
+- Boot log also shows an older crash record: `boot=40 crash=15 reason=BROWNOUT`
+  from before the flash.
+
+## Still not verified (device tests)
+
+- Save router once -> reboot -> confirms rejoin; then remember-router OFF ->
+  stays on own AP after reboot.
 - Status line changes on OLED/web/app after router/setting actions.
-- No OLED residue in AUTO / 2WD1M.
+- No OLED residue in AUTO / 2WD1M; phone OLED mirror matches.
+- BT reconnect after Wi-Fi drop without "already attempting".
 
 ## Rollback
 

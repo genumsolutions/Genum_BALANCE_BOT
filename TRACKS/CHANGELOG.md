@@ -19,8 +19,10 @@ Per-release firmware notes, newest first.
 - `Oled_1_3.cpp`: header comment now says Balance Bot (no servo).
 - FW_VERSION 1.0.13 -> 1.0.14. Contract 0 failures, web page JS PASS, compile exit 0
   (core 4.0.0, huge_app; 1,944,594 bytes, 61%).
-- NOT flashed yet; not device-verified. After the 1.0.13 wipe, the router must be
-  saved once more; then routers persist across flashes.
+- Flashed app-only at 0x10000 on COM5 (MAC 3c:e9:0e:41:d8:fc, hash verified) on
+  2026-12-24. Boot log shows FW_VERSION=1.0.14, MPU6050 OK, boot router join
+  nijandangal_2.4 -> 192.168.1.78, BT up after join. Device tests still owed:
+  router save + reboot, status line changes, OLED, phone mirror, BT reconnect.
 
 ## 1.0.13 (2026-12-23) - boot router auto-join runs with Bluetooth enabled
 
