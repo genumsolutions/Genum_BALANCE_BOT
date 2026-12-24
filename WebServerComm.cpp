@@ -946,8 +946,7 @@ bool WebServerComm::handleRouterCommand(const char* cmd) {
       // link (which parked Bluetooth forever). rejoinNetwork() below arms the
       // switch back to the own hotspot when the web layer is serving.
       resetJoinState();
-      if (serverRunning) rejoinNetwork();
-      else updateExtraInfo();
+      rejoinNetwork();
     } else {
       // First check if the ssid is already in the saved routers list
       // (U-92: field-bounded — see the note at the top of this branch).
@@ -972,9 +971,10 @@ bool WebServerComm::handleRouterCommand(const char* cmd) {
         announceChangeStatus(modeManager, "Router switch");
         FW_LOG_VERBOSE("[ROUTERS] USE SSID=\"%s\" (saved router)\n", storedSsid_);
         snprintf(reply, sizeof(reply), "ROUTERS;USED;%s", storedSsid_);
-        // Server stays up during the hand-over (T-34 proven path).
-        if (serverRunning) rejoinNetwork();
-        else updateExtraInfo();
+        // Server stays up during the hand-over (T-34 proven path). This is
+        // global: over Bluetooth the request is stored and armed; the switch
+        // runs as soon as Bluetooth leaves.
+        rejoinNetwork();
       } else {
         // ssid not in saved list — attempt to add it temporarily then switch
         // (U-92: semi/pass/ssidLen/isOwnApName are computed at the top of
@@ -1031,10 +1031,9 @@ bool WebServerComm::handleRouterCommand(const char* cmd) {
             announceChangeStatus(modeManager, "Router switch");
             FW_LOG_VERBOSE("[ROUTERS] USE SSID=\"%s\" (newly added)\n", storedSsid_);
             snprintf(reply, sizeof(reply), "ROUTERS;USED;%s", storedSsid_);
-            // Server stays up during the hand-over (T-34 proven path). In BT mode
-            // the pair is simply stored — the next rejoinNetwork() uses it.
-            if (serverRunning) rejoinNetwork();
-            else updateExtraInfo();
+            // Server stays up during the hand-over (T-34 proven path). Global
+            // switch: over Bluetooth the request is armed and runs when BT leaves.
+            rejoinNetwork();
           } else {
             // Should not reach here, but fallback to error
             snprintf(reply, sizeof(reply), "ROUTERS;ERROR;Could not add router");
@@ -1109,8 +1108,7 @@ bool WebServerComm::handleRouterCommand(const char* cmd) {
         announceChangeStatus(modeManager, "Router deleted");
         if (wasActive) {
           resetJoinState();
-          if (serverRunning) rejoinNetwork();
-          else updateExtraInfo();
+          rejoinNetwork();
         }
       }
     }
@@ -1147,8 +1145,7 @@ bool WebServerComm::handleRouterCommand(const char* cmd) {
     announceChangeStatus(modeManager, "Routers cleared");
     // The car reverts to its own AP as the network (default) right away.
     resetJoinState();
-    if (serverRunning) rejoinNetwork();
-    else updateExtraInfo();
+    rejoinNetwork();
   } else if (rest[0] == ';' && strncasecmp(rest, ";SCAN", 5) == 0) {
     // D3 (U-68, 2026-10-02): ROUTERS;SCAN NOW EXISTS.
     //
@@ -1939,7 +1936,10 @@ void WebServerComm::rejoinNetwork() {
   lastWifiRetryMs_ = millis();
   rejoinFromRouter_ = !startedAsAP;
   startedAsAP = true;
-  rejoinStep_ = REJOIN_STEP_MODE;
+  // While Bluetooth owns the link the radio is OFF; arming MODE now would let
+  // the step machine restart Wi-Fi under Bluetooth. Keep the owed flags only
+  // and let radioOnAfterBt() re-run rejoinNetwork() when the radio returns.
+  rejoinStep_ = radioDown_ ? REJOIN_STEP_IDLE : REJOIN_STEP_MODE;
   // P7/U-115: an EXPLICIT switch supersedes an armed boot probe — a probe that
   // outlived the request it was armed for must never fire a second rejoin after
   // the owner picked a network by hand.
@@ -1962,8 +1962,10 @@ void WebServerComm::rejoinNetwork() {
   staRetryCap_ = STA_MAX_RETRIES;
   // Servers: not radio work, and they must stay up so an HTTP request that
   // arrives during the switch is still ANSWERED (the pre-switch socket is what
-  // the app is holding while the car changes networks).
-  if (!serverRunning) {
+  // the app is holding while the car changes networks). While Bluetooth owns
+  // the link the Wi-Fi radio is OFF, so only ARM the switch here; radioOnAfterBt()
+  // re-arms and runs it when Bluetooth leaves.
+  if (!radioDown_ && !serverRunning) {
     server.begin();
     serverRunning = true;
     ws.begin();
@@ -2268,6 +2270,8 @@ void WebServerComm::markClientDropped() {
 }
 
 void WebServerComm::advanceRejoinStep() {
+  // Bluetooth owns the link: never touch the Wi-Fi radio while it is down.
+  if (radioDown_) return;
   // U-121 Phase E2: the heap gate — an app-driven connect must never issue its
   // first WiFi.mode()/WiFi.begin() against a starved heap. See
   // switchRadioMayRun() above; the step is deferred (radio untouched), then
@@ -2684,6 +2688,7 @@ void WebServerComm::radioOnAfterBt() {
   // startOwnAP() a SECOND time, collapsing heap and freezing/restarting the car.
   delay(100);  // ensure the previous WIFI_OFF has settled (avoids netstack cb reg 12308)
   WiFi.mode(WIFI_AP_STA);
+  WiFi.setSleep(false);
   startOwnAP();
   apSuspended_ = false;
   lastApRetryMs_ = millis() - AP_RETRY_INTERVAL_MS;
@@ -2933,6 +2938,10 @@ void WebServerComm::handle() {
       staGiveUpLogged_ = false;
       staRetryDeferLogged_ = false;
       Serial.printf("WiFi connected, IP: %s\n", WiFi.localIP().toString().c_str());
+      // Re-assert no-sleep AFTER association too: the driver can enable STA
+      // modem sleep on join, which makes the coexisting own hotspot beacon blink
+      // and surfaces as Android "Unable to connect" to BalanceBot_WiFi.
+      WiFi.setSleep(false);
       updateExtraInfo();
       // R-16/pronto: the moment the STA truth changes, push STATE so the
       // remote + app mirrors (SSID/AP/IP rows) update same-second instead of

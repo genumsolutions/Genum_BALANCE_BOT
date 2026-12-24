@@ -338,16 +338,19 @@ void setup() {
           Serial.println("[LINK] router rejoin deferred 8s for Bluetooth");
         }
       }
-      // Re-advertise Bluetooth promptly after ANY explicit drop so the phone can
-      // switch methods without waiting for the loop's retry cadence. A Wi-Fi
-      // drop leaves Bluetooth stopped (it was parked while Wi-Fi owned the
-      // link), and the app dials Bluetooth right after the drop; waiting left it
-      // off-air, the app's native connect hung, and the next dial hit
-      // ALREADY_CONNECTING ("already attempting").
-      if (droppingBt || droppingWifi) {
+      // Re-advertise Bluetooth promptly only after a Wi-Fi drop: the phone is
+      // switching Wi-Fi -> Bluetooth and dials Bluetooth right after the drop;
+      // waiting left it off-air and the next dial hit ALREADY_CONNECTING
+      // ("already attempting"). A BT drop is the Bluetooth -> Wi-Fi handoff:
+      // re-advertising BT here made it compete with the Wi-Fi join the phone is
+      // about to start (unstable Bluetooth on a router), so hold it and let the
+      // loop's arbitration bring it back when the link is free.
+      if (droppingWifi) {
         delay(200);
         btUp = btComm.begin();
         Serial.printf("[LINK] Bluetooth re-advertised after drop=%d\n", btUp ? 1 : 0);
+      } else if (droppingBt) {
+        Serial.println("[LINK] Bluetooth held after BT drop for Wi-Fi handoff");
       }
       modeManager.onLinkLost();
       modeManager.queueReply("LINK;DROPPED");

@@ -49,7 +49,7 @@
 // 2026-12-21: temporary DHCP trace for the “hotspot associates but never
 // hands out an IP” fault. Set to 0 when the fault is closed.
 #define BOT_DHCP_TRACE 1
-#define FW_VERSION "1.0.14"  // Balance Bot
+#define FW_VERSION "1.0.15"  // Balance Bot
 #define FW_VENDOR  "GENUM SOLUTIONS PVT. LTD."
 
 // U-132 (2026-11-23): the canonical project id on the wire. The app groups
@@ -233,7 +233,7 @@ constexpr unsigned long BT_HARD_RESTART_MS = 120000u;
 // Balance Bot: lowered from 30000 to 5000 so a dropped client is declared
 // down (and the parked link reopens) within 5 s instead of 30 s. The app
 // sends REQ_STATE every 2 s, so 5 s is safe.
-constexpr unsigned long BT_SPP_STALL_MS = 5000u;
+constexpr unsigned long BT_SPP_STALL_MS = 30000u;
 
 // ===== P1b/T-7c · power/heap guards (2WD1M car parity) =====
 // Never drive with less free heap than this (emergency motor stop).

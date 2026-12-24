@@ -56,3 +56,29 @@ the workspace root.
 - Revert this commit on `main` and reflash the 1.0.13 app-only bin if needed.
 - After the 1.0.13 wipe, the owner must save the router once more; after that
   routers persist across flashes.
+
+## 1.0.15 (2026-12-24 late) — global router switch + BT stability
+
+- `ROUTERS;USE/ADD/DEL/CLEAR` now always call `rejoinNetwork()`. While Bluetooth
+  owns the link (`radioDown_`), the request is stored/armed only; `advanceRejoinStep()`
+  refuses to touch Wi-Fi and `radioOnAfterBt()` runs the switch when BT leaves.
+  Own-hotspot / active-delete / clear still settle to the own AP.
+- `rejoinNetwork()` does not start the HTTP/WS servers while `radioDown_`.
+- `advanceRejoinStep()` exits while `radioDown_` (no radio re-init under BT).
+- `LINK;DROP;BT` holds Bluetooth after the BT->Wi-Fi handoff instead of
+  re-advertising immediately (stable 2WD1M parity); `LINK;DROP;WIFI` still
+  re-advertises promptly for the Wi-Fi->BT handoff.
+- `LINK_OWNER_HOLD_MS` 2000 -> 250 ms; `BT_SPP_STALL_MS` 5000 -> 30000 ms
+  (stable 2WD1M/4WD4M parity), reducing false BT "already attempting" drops on
+  a router.
+- `WiFi.setSleep(false)` re-asserted after STA connects and after `radioOnAfterBt()`.
+- `FW_VERSION` 1.0.15. Compile EXIT=0 (core 4.0.0, huge_app), app bin
+  `build_out_1015/Genum_BALANCE_BOT.ino.bin` (1,944,768 B, sha256
+  `e20b991cf95dc61e665c5d0c230ec01ad4aac0785df566275294566a2e0f7ee6`).
+- Gates: `node tools/check-firmware-contract.mjs` 0 failures;
+  `node tools/check-webpage-js.mjs` PASS.
+- NOT flashed: no COM port was present (bot USB disconnected at end of session).
+  Flash app-only at `0x10000` after MAC `3c:e9:0e:41:d8:fc` confirm; never merged bin.
+- Open device check: Android still reports "Unable to connect" to `BalanceBot_WiFi`
+  while the router is active. Code has AP health retry + no-sleep; try forgetting
+  and re-adding the open AP in phone settings, then capture serial if it persists.

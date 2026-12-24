@@ -218,3 +218,16 @@ recipe (same as the 2WD1M repo):
 - [ ] M3: Verify ESP remote + phone app end-to-end.
 - [ ] M4: Tune PID / defaults on real hardware.
 - [x] M5: Repo created and pushed as `Genum_BALANCE_BOT`.
+
+## 2026-12-24 late — 1.0.15 compiled, not flashed
+
+- Global router switch: `ROUTERS;USE/ADD/DEL/CLEAR` arm the switch even over
+  Bluetooth (`radioDown_`); it runs when BT leaves. No Wi-Fi step while BT owns
+  the radio.
+- BT stability on a router: `LINK_OWNER_HOLD_MS` 250 ms, `BT_SPP_STALL_MS`
+  30000 ms, `LINK;DROP;BT` no longer re-advertises BT during the Wi-Fi handoff,
+  `WiFi.setSleep(false)` re-asserted after STA join.
+- `FW_VERSION` 1.0.15. App bin compiled at `build_out_1015/` (sha256
+  `e20b991c…f7ee6`, 1,944,768 B). NOT flashed: COM port absent.
+- Flash app-only at `0x10000`, MAC `3c:e9:0e:41:d8:fc`. Do not use the merged bin.
+- Details + device checks: `TRACKS/SESSION-2026-12-24-FIXES.md`.
