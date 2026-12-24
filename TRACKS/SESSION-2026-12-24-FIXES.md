@@ -103,6 +103,9 @@ the workspace root.
   Compile EXIT=0 (core 4.0.0, huge_app), app bin
   `build_out_1016/Genum_BALANCE_BOT.ino.bin` (1,948,048 B, sha256
   `e54ddb2c868b48daff8a4fe0ff1a745a931fc1dde1e0b735d95fa18c4ef4d0ed`).
-- NOT flashed yet: COM5 was absent at session end. Flash app-only at `0x10000`
-  after MAC `3c:e9:0e:41:d8:fc` confirm, then reproduce the failed app connect
-  and capture COM5 at 115200 baud.
+- FLASHED 2026-12-24 app-only at `0x10000` on COM5, MAC `3c:e9:0e:41:d8:fc`
+  confirmed, hash verified, 119.0 s. Boot log `.tmp/bot-boot-1016.log` confirms
+  `FW_VERSION=1.0.16`, AP up, router `192.168.1.78`, BT advertising, and the new
+  `[WIFI]` / `[BT]` / `[STATE]` lines (both links up, heap ~23 KB).
+- Next: reproduce the failed app connect over BT and Wi-Fi while capturing COM5
+  at 115200 baud; the trace shows whether the phone reaches AP/HTTP/WS/SPP.
