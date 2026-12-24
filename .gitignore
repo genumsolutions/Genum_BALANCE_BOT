@@ -22,3 +22,4 @@ desktop.ini
 __pycache__/
 *.pyc
 *.log
+build_out_1014/
