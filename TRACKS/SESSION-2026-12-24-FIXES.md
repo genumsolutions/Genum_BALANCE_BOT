@@ -77,8 +77,10 @@ the workspace root.
   `e20b991cf95dc61e665c5d0c230ec01ad4aac0785df566275294566a2e0f7ee6`).
 - Gates: `node tools/check-firmware-contract.mjs` 0 failures;
   `node tools/check-webpage-js.mjs` PASS.
-- NOT flashed: no COM port was present (bot USB disconnected at end of session).
-  Flash app-only at `0x10000` after MAC `3c:e9:0e:41:d8:fc` confirm; never merged bin.
+- FLASHED 2026-12-24 app-only at `0x10000` on COM5, MAC `3c:e9:0e:41:d8:fc`
+  confirmed, hash verified, 113.2 s. Boot log `.tmp/bot-boot-1015.log`:
+  `FW_VERSION=1.0.15`, own AP active (`BalanceBot_WiFi` / 192.168.245.1), router
+  join `192.168.1.78`, Bluetooth up, heap ~23 KB, both links up.
 - Open device check: Android still reports "Unable to connect" to `BalanceBot_WiFi`
   while the router is active. Code has AP health retry + no-sleep; try forgetting
   and re-adding the open AP in phone settings, then capture serial if it persists.
