@@ -113,6 +113,13 @@ bool BluetoothComm::begin() {
     attached_ = false;
   }
   TRANSPORT_POWER_EXIT_CRITICAL();
+  if (started_) {
+    Serial.printf("[BT] advertising name=%s (heap=%u)\n", BT_SPP_NAME,
+                  static_cast<unsigned>(ESP.getFreeHeap()));
+  } else {
+    Serial.printf("[BT] WARN: advertising start FAILED (heap=%u)\n",
+                  static_cast<unsigned>(ESP.getFreeHeap()));
+  }
   // P4/E1 (heap waterfall 2/6): the heap with the classic-BT controller/host
   // allocated — now AFTER the classic-only diet above, so this is the post-diet
   // bt-stack figure the floor re-tune needs. It remains the single biggest drop
@@ -322,6 +329,10 @@ bool BluetoothComm::connected() {
   // nothing for BT_SPP_STALL_MS is DOWN, which releases the AP park and lets the
   // app reconnect.
   if (!started_ || !SerialBT.hasClient()) {
+    if (attached_) {
+      Serial.printf("[BT] SPP client detached (heap=%u)\n",
+                    static_cast<unsigned>(ESP.getFreeHeap()));
+    }
     // The next attachment starts a fresh measurement.
     attached_ = false;
     txSinceAttach_ = false;
@@ -335,8 +346,20 @@ bool BluetoothComm::connected() {
     // came because the car itself never sent STATE.
     attached_ = true;
     lastProgressMs_ = millis();
+    Serial.printf("[BT] SPP client attached (heap=%u)\n",
+                  static_cast<unsigned>(ESP.getFreeHeap()));
   }
-  return !sppWedged();
+  if (sppWedged()) {
+    static unsigned long lastStallLogMs = 0;
+    if (lastStallLogMs == 0 || millis() - lastStallLogMs > 5000ul) {
+      lastStallLogMs = millis();
+      Serial.printf("[BT] SPP stalled - no RX/TX progress for %lu ms (heap=%u)\n",
+                    static_cast<unsigned long>(millis() - lastProgressMs_),
+                    static_cast<unsigned>(ESP.getFreeHeap()));
+    }
+    return false;
+  }
+  return true;
 
 }
 

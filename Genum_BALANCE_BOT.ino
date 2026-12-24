@@ -834,6 +834,38 @@ void loop() {
   crashRtcMark("arbitrate");
   arbitrateLinkOwnership();
 
+  // Field debug: one serial line on every link-state edge so a failed app
+  // connect shows which side moved (or did not). No per-loop spam.
+  {
+    static bool sBtUp = false;
+    static bool sBtClient = false;
+    static bool sWs = false;
+    static bool sSta = false;
+    static bool sRadioDown = false;
+    static bool sParked = false;
+    const bool nowBtUp = btUp;
+    const bool nowBtClient = btUp && btComm.connected();
+    const bool nowWs = webServerComm.hasWsClients();
+    const bool nowSta = (WiFi.status() == WL_CONNECTED);
+    const bool nowRadioDown = webServerComm.radioDown();
+    const bool nowParked = btParked || wifiParked;
+    if (nowBtUp != sBtUp || nowBtClient != sBtClient || nowWs != sWs ||
+        nowSta != sSta || nowRadioDown != sRadioDown || nowParked != sParked) {
+      sBtUp = nowBtUp;
+      sBtClient = nowBtClient;
+      sWs = nowWs;
+      sSta = nowSta;
+      sRadioDown = nowRadioDown;
+      sParked = nowParked;
+      Serial.printf("[STATE] btUp=%d btClient=%d ws=%d sta=%d park=%d/%d "
+                    "radioDown=%d heap=%u\n",
+                    nowBtUp ? 1 : 0, nowBtClient ? 1 : 0, nowWs ? 1 : 0,
+                    nowSta ? 1 : 0, btParked ? 1 : 0, wifiParked ? 1 : 0,
+                    nowRadioDown ? 1 : 0,
+                    static_cast<unsigned>(ESP.getFreeHeap()));
+    }
+  }
+
   // Deferred router rejoin after a Wi-Fi drop: give Bluetooth 8 s to connect
   // before the car gets busy rejoining the router. Cancel if Bluetooth connects.
   if (rejoinDeferred) {

@@ -1252,7 +1252,22 @@ void ModeManager::run() {
       if (ch == '\n') {
         auxLineBuf_[auxLineLen_] = '\0';
         trimWhitespace(auxLineBuf_);
-        if (auxLineLen_ > 0) handleCommand(auxLineBuf_);
+        if (auxLineLen_ > 0) {
+          // Field debug: log the command TOKEN only (never the password tail),
+          // and skip single-character drive frames so the log stays readable.
+          if (!(auxLineLen_ == 1 && strchr("FBLRS", auxLineBuf_[0]))) {
+            char tok[32];
+            size_t ti = 0;
+            while (auxLineBuf_[ti] && auxLineBuf_[ti] != ';' && ti < sizeof(tok) - 1) {
+              tok[ti] = auxLineBuf_[ti];
+              ++ti;
+            }
+            tok[ti] = '\0';
+            Serial.printf("[BT] RX token=%s len=%u\n", tok,
+                          static_cast<unsigned>(auxLineLen_));
+          }
+          handleCommand(auxLineBuf_);
+        }
         auxLineLen_ = 0;
       } else if (auxLineLen_ < AUX_LINE_LEN - 1) {
         auxLineBuf_[auxLineLen_++] = static_cast<char>(ch);

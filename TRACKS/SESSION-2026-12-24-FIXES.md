@@ -84,3 +84,25 @@ the workspace root.
 - Open device check: Android still reports "Unable to connect" to `BalanceBot_WiFi`
   while the router is active. Code has AP health retry + no-sleep; try forgetting
   and re-adding the open AP in phone settings, then capture serial if it persists.
+
+## 1.0.16 (2026-12-24 debug serial) — connection trace for field faults
+
+- Added always-on serial lines (`FW_LOG_LEVEL` stays 1) to diagnose the report
+  that the app connected by neither Bluetooth nor Wi-Fi when the bot used the
+  external router:
+  - `[WIFI] AP up ...` on every own-hotspot bring-up; `[WIFI] STA linked`,
+    `STA got IP ...`, `STA disconnected reason=<n>`; `[WIFI] rejoin requested`
+    and `[WIFI] STA begin / retry begin` (now visible at level 1).
+  - `[WS] client #n connected from <ip>`, `disconnected`, `error`, and
+    `[WS] RX #n: <redacted command>`; `[HTTP] GET /health` and `GET /` probes.
+  - `[BT] advertising ...`, `SPP client attached/detached`, `SPP stalled`;
+    `[BT] RX token=<token> len=<n>` (token only, passwords never logged).
+  - `[STATE] btUp=… btClient=… ws=… sta=… park=…/… radioDown=… heap=…` on every
+    link-state edge.
+- `FW_VERSION` 1.0.16. Gates PASS (contract 0 failures, page JS PASS).
+  Compile EXIT=0 (core 4.0.0, huge_app), app bin
+  `build_out_1016/Genum_BALANCE_BOT.ino.bin` (1,948,048 B, sha256
+  `e54ddb2c868b48daff8a4fe0ff1a745a931fc1dde1e0b735d95fa18c4ef4d0ed`).
+- NOT flashed yet: COM5 was absent at session end. Flash app-only at `0x10000`
+  after MAC `3c:e9:0e:41:d8:fc` confirm, then reproduce the failed app connect
+  and capture COM5 at 115200 baud.

@@ -1706,7 +1706,7 @@ void WebServerComm::startOwnAP() {
   static bool apEventsHooked = false;
   if (!apEventsHooked) {
     apEventsHooked = true;
-    WiFi.onEvent([](WiFiEvent_t event) {
+    WiFi.onEvent([](WiFiEvent_t event, WiFiEventInfo_t info) {
       if (event == ARDUINO_EVENT_WIFI_AP_STACONNECTED) {
         g_apStationSeen = true;
 #if BOT_DHCP_TRACE
@@ -1717,6 +1717,17 @@ void WebServerComm::startOwnAP() {
 #if BOT_DHCP_TRACE
         Serial.printf("[AP] station left (heap=%u)\n", (unsigned)ESP.getFreeHeap());
 #endif
+      } else if (event == ARDUINO_EVENT_WIFI_STA_CONNECTED) {
+        Serial.printf("[WIFI] STA linked (heap=%u)\n",
+                      static_cast<unsigned>(ESP.getFreeHeap()));
+      } else if (event == ARDUINO_EVENT_WIFI_STA_GOT_IP) {
+        Serial.printf("[WIFI] STA got IP %s (heap=%u)\n",
+                      WiFi.localIP().toString().c_str(),
+                      static_cast<unsigned>(ESP.getFreeHeap()));
+      } else if (event == ARDUINO_EVENT_WIFI_STA_DISCONNECTED) {
+        Serial.printf("[WIFI] STA disconnected reason=%u (heap=%u)\n",
+                      static_cast<unsigned>(info.wifi_sta_disconnected.reason),
+                      static_cast<unsigned>(ESP.getFreeHeap()));
       }
     });
   }
@@ -1729,6 +1740,9 @@ void WebServerComm::startOwnAP() {
   startMdns();
   Serial.print("Own AP active: ");
   Serial.println(apName);
+  Serial.printf("[WIFI] AP up ssid=%s ip=%s heap=%u\n",
+                apName.c_str(), WiFi.softAPIP().toString().c_str(),
+                static_cast<unsigned>(ESP.getFreeHeap()));
 }
 
 WebServerComm::~WebServerComm() {
@@ -1749,6 +1763,9 @@ void WebServerComm::init() {
 
   server.on("/health", [this]() {
     armHttpGuard();
+    Serial.printf("[HTTP] GET /health from %s (heap=%u)\n",
+                  server.client().remoteIP().toString().c_str(),
+                  static_cast<unsigned>(ESP.getFreeHeap()));
     char body[64];
     snprintf(body, sizeof(body), "OK free=%u mode=2WD1M\n", (unsigned)ESP.getFreeHeap());
     server.send(200, "text/plain", body);
@@ -1971,8 +1988,9 @@ void WebServerComm::rejoinNetwork() {
     ws.begin();
   }
   updateExtraInfo();
-  FW_LOG_VERBOSE("[WIFICFG] rejoin ARMED (step=%d, target=\"%s\")\n",
-                 (int)rejoinStep_, hasStoredWifi_ ? storedSsid_ : "");
+  FW_LOG("[WIFI] rejoin requested step=%d target=\"%s\" radioDown=%d heap=%u\n",
+         (int)rejoinStep_, hasStoredWifi_ ? storedSsid_ : "",
+         radioDown_ ? 1 : 0, static_cast<unsigned>(ESP.getFreeHeap()));
 }
 
 // U-75: the give-up fallback, one blocking radio call per pass.
@@ -2397,7 +2415,8 @@ void WebServerComm::advanceRejoinStep() {
       connectStartMs_ = millis();
       noteRadioStep("rejoin/begin");
       WiFi.begin(storedSsid_, storedPass_);
-      FW_LOG_VERBOSE("[WIFICFG] STA begin issued for \"%s\"\n", storedSsid_);
+      FW_LOG("[WIFI] STA begin ssid=\"%s\" heap=%u\n", storedSsid_,
+             static_cast<unsigned>(ESP.getFreeHeap()));
       return;
   }
 }
@@ -2926,6 +2945,9 @@ void WebServerComm::handle() {
     connectStartMs_ = millis();
     noteRadioStep("retry/begin");
     WiFi.begin(storedSsid_, storedPass_);
+    FW_LOG("[WIFI] STA retry begin ssid=\"%s\" attempt=%u heap=%u\n", storedSsid_,
+           static_cast<unsigned>(staRetryCount_ + 1),
+           static_cast<unsigned>(ESP.getFreeHeap()));
   } else if (connectingPending_) {
     // F-20a: resolve the pending STA connect without blocking the loop.
     if (WiFi.status() == WL_CONNECTED) {
@@ -3577,6 +3599,22 @@ void WebServerComm::setupWebSocket() {
 
 void WebServerComm::handleWebSocketEvent(uint8_t num, WStype_t type, uint8_t * payload, size_t length) {
   crashRtcMark("ws-evt");
+  if (type == WStype_CONNECTED) {
+    Serial.printf("[WS] client #%u connected from %s (heap=%u)\n", num,
+                  ws.remoteIP(num).toString().c_str(),
+                  static_cast<unsigned>(ESP.getFreeHeap()));
+    return;
+  }
+  if (type == WStype_DISCONNECTED) {
+    Serial.printf("[WS] client #%u disconnected (heap=%u)\n", num,
+                  static_cast<unsigned>(ESP.getFreeHeap()));
+    return;
+  }
+  if (type == WStype_ERROR) {
+    Serial.printf("[WS] client #%u error (heap=%u)\n", num,
+                  static_cast<unsigned>(ESP.getFreeHeap()));
+    return;
+  }
   if (type == WStype_TEXT && payload && length > 0) {
     char msg[128];
     const size_t copyLen = (length < sizeof(msg) - 1) ? length : sizeof(msg) - 1;
@@ -3590,6 +3628,12 @@ void WebServerComm::handleWebSocketEvent(uint8_t num, WStype_t type, uint8_t * p
       msg[--mlen] = '\0';
     }
 if (mlen == 0) return;
+    {
+      char dbg[96];
+      redactForAck(msg, dbg, sizeof(dbg));
+      Serial.printf("[WS] RX #%u: %s (heap=%u)\n", num, dbg,
+                    static_cast<unsigned>(ESP.getFreeHeap()));
+    }
     // U-88 (owner: *"switching between the router is not working and the
     // addition and editing and deleting of the router is not properly built"*).
     //
@@ -3920,6 +3964,9 @@ void WebServerComm::handleRoot() {
     heapWaterfall(HEAPW_STAGE_PAGE);
     heapwPageLogged = true;
   }
+  Serial.printf("[HTTP] GET / from %s (heap=%u)\n",
+                server.client().remoteIP().toString().c_str(),
+                static_cast<unsigned>(ESP.getFreeHeap()));
   FW_LOG_VERBOSE("DBG: HTTP GET / received\n");
   // U-116: two independent gates now protect the page server.
   //
