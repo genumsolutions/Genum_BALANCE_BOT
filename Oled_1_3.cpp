@@ -1,5 +1,5 @@
 // =====================================================================
-// Genum_BALANCE_BOT — multimode 2WD1M car firmware (ESP32 + L298N + servo)
+// Genum_BALANCE_BOT — self-balancing bot firmware (ESP32 + L298N, no servo)
 // File: Oled_1_3.cpp — SH1106 1.3" UI: dashboards + stub COMING SOON frames.
 //       (U-79 removed ESP_SER from the mode registry and with it the old
 //       "signal bars + RSSI + IP" layout; redrawNow() now draws only the LIVE

@@ -49,7 +49,7 @@
 // 2026-12-21: temporary DHCP trace for the “hotspot associates but never
 // hands out an IP” fault. Set to 0 when the fault is closed.
 #define BOT_DHCP_TRACE 1
-#define FW_VERSION "1.0.13"  // Balance Bot
+#define FW_VERSION "1.0.14"  // Balance Bot
 #define FW_VENDOR  "GENUM SOLUTIONS PVT. LTD."
 
 // U-132 (2026-11-23): the canonical project id on the wire. The app groups

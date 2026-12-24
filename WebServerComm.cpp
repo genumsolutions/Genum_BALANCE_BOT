@@ -34,6 +34,14 @@ static_assert(LOOP_TASK_WDT_TIMEOUT_MS - HTTP_BODY_BUDGET_MS >= 1000ul,
 
 WebServerComm* WebServerComm::instanceForWs = nullptr;
 
+// Router/setting change notice: update the OLED status line and push one
+// STATE frame so the web page and the app status line reflect the change too.
+static void announceChangeStatus(ModeManager* mm, const char* text) {
+  if (!mm || !text) return;
+  mm->setStatusText(text);
+  mm->sendState();
+}
+
 // low for that call to survive (see WIFI_API_HEAP_FLOOR_BYTES).
 static volatile bool g_apStationSeen = false;
 
@@ -241,6 +249,7 @@ bool WebServerComm::handleWifiConfigCommand(const char* cmd) {
       prefs.putBool("boot_autojoin", bootAutojoin_);
       stampConfigWrite(prefs);
       prefs.end();
+      announceChangeStatus(modeManager, bootAutojoin_ ? "Auto-join ON" : "Auto-join OFF");
       FW_LOG_VERBOSE("[WIFICFG] boot auto-join %s\n", bootAutojoin_ ? "ON" : "OFF");
       snprintf(reply, sizeof(reply), "WIFICFG;AUTOJOIN;%s", bootAutojoin_ ? "ON" : "OFF");
     } else {
@@ -275,6 +284,7 @@ bool WebServerComm::handleWifiConfigCommand(const char* cmd) {
       prefs.putBool("page_off", pageOff_);
       stampConfigWrite(prefs);
       prefs.end();
+      announceChangeStatus(modeManager, on ? "Page ON" : "Page OFF");
       FW_LOG_VERBOSE("[WIFICFG] web page %s\r\n", pageOff_ ? "OFF" : "ON");
       snprintf(reply, sizeof(reply), "WIFICFG;WIFI;PAGE;%s",
                pageOff_ ? "OFF" : "ON");
@@ -311,6 +321,7 @@ bool WebServerComm::handleWifiConfigCommand(const char* cmd) {
       stampConfigWrite(prefs);
       prefs.end();
       hasStoredWifi_ = true;
+      announceChangeStatus(modeManager, "WiFi saved");
       FW_LOG_VERBOSE("[WIFICFG] stored SSID=\"%s\"\n", storedSsid_);
       snprintf(reply, sizeof(reply), "WIFICFG;STORED;%s", storedSsid_);
       // v2: WIFICFG stores the pair and rejoins — it NO LONGER switches the
@@ -892,6 +903,7 @@ bool WebServerComm::handleRouterCommand(const char* cmd) {
         prefs.putString(pKeys[slot], savedRouterPass_[slot]);
         stampConfigWrite(prefs);
         prefs.end();
+        announceChangeStatus(modeManager, "Router saved");
         FW_LOG_VERBOSE("[ROUTERS] added SSID=\"%s\" (slot %d)\n", savedRouterSsid_[slot], slot);
         snprintf(reply, sizeof(reply), "ROUTERS;ADDED;%s", savedRouterSsid_[slot]);
       }
@@ -928,6 +940,7 @@ bool WebServerComm::handleRouterCommand(const char* cmd) {
       stampConfigWrite(prefs);
       prefs.end();
       snprintf(reply, sizeof(reply), "ROUTERS;USED;%s", WIFI_AP_NAME);
+      announceChangeStatus(modeManager, "Own hotspot");
       // Owner 2026-12-22: nothing is owed to a router any more. Clear every
       // owed/queued join so the car does not keep thinking Wi-Fi owns the
       // link (which parked Bluetooth forever). rejoinNetwork() below arms the
@@ -956,6 +969,7 @@ bool WebServerComm::handleRouterCommand(const char* cmd) {
         prefs.putString("wifi_pass", storedPass_);
         stampConfigWrite(prefs);
         prefs.end();
+        announceChangeStatus(modeManager, "Router switch");
         FW_LOG_VERBOSE("[ROUTERS] USE SSID=\"%s\" (saved router)\n", storedSsid_);
         snprintf(reply, sizeof(reply), "ROUTERS;USED;%s", storedSsid_);
         // Server stays up during the hand-over (T-34 proven path).
@@ -1002,6 +1016,19 @@ bool WebServerComm::handleRouterCommand(const char* cmd) {
             storedSsid_[ROUTER_SSID_LEN - 1] = '\0';
             storedPass_[ROUTER_PASS_LEN - 1] = '\0';
             hasStoredWifi_ = true;
+            // Persist the ACTIVE pair too (not only the saved-router slot), so
+            // the next boot restores this router (invariant 19). The old code
+            // wrote rnet* keys only; if the car rebooted before associating,
+            // wifi_ssid/wifi_pass were empty and the router was forgotten.
+            {
+              Preferences prefs;
+              prefs.begin("botcfg", false);
+              prefs.putString("wifi_ssid", storedSsid_);
+              prefs.putString("wifi_pass", storedPass_);
+              stampConfigWrite(prefs);
+              prefs.end();
+            }
+            announceChangeStatus(modeManager, "Router switch");
             FW_LOG_VERBOSE("[ROUTERS] USE SSID=\"%s\" (newly added)\n", storedSsid_);
             snprintf(reply, sizeof(reply), "ROUTERS;USED;%s", storedSsid_);
             // Server stays up during the hand-over (T-34 proven path). In BT mode
@@ -1079,6 +1106,7 @@ bool WebServerComm::handleRouterCommand(const char* cmd) {
           wprefs.end();
         }
         snprintf(reply, sizeof(reply), "ROUTERS;DELETED;%s", ssid);
+        announceChangeStatus(modeManager, "Router deleted");
         if (wasActive) {
           resetJoinState();
           if (serverRunning) rejoinNetwork();
@@ -1116,6 +1144,7 @@ bool WebServerComm::handleRouterCommand(const char* cmd) {
     lastGoodSsid_[0] = '\0';
     lastGoodPass_[0] = '\0';
     snprintf(reply, sizeof(reply), "ROUTERS;CLEARED");
+    announceChangeStatus(modeManager, "Routers cleared");
     // The car reverts to its own AP as the network (default) right away.
     resetJoinState();
     if (serverRunning) rejoinNetwork();

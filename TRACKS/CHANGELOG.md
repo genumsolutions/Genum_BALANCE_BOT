@@ -4,6 +4,24 @@
 
 Per-release firmware notes, newest first.
 
+## 1.0.14 (2026-12-24) - router memory, status notices, no clean-slate wipe
+
+- Removed the legacy one-shot clean-slate block (`CLEAN_SLATE_MARK 0x1013`) from
+  `Genum_BALANCE_BOT.ino`. It wiped `botcfg` (routers, pair, toggles) on the first
+  boot of a new mark. Invariant 19: a firmware change never erases stored data;
+  `FACTORY;RESET` is the only wipe.
+- `ROUTERS;USE` on a newly added router now also persists `wifi_ssid` / `wifi_pass`,
+  so the active pair survives a reboot before association.
+- `WebServerComm.cpp`: new `announceChangeStatus()` sets the OLED status and pushes
+  one STATE frame on router/setting changes (Auto-join ON/OFF, Page ON/OFF,
+  WiFi saved, Router saved/deleted/cleared/switch, Own hotspot).
+- `ModeManager.cpp`: `whitelistedStatus()` passes those change notices through.
+- `Oled_1_3.cpp`: header comment now says Balance Bot (no servo).
+- FW_VERSION 1.0.13 -> 1.0.14. Contract 0 failures, web page JS PASS, compile exit 0
+  (core 4.0.0, huge_app; 1,944,594 bytes, 61%).
+- NOT flashed yet; not device-verified. After the 1.0.13 wipe, the router must be
+  saved once more; then routers persist across flashes.
+
 ## 1.0.13 (2026-12-23) - boot router auto-join runs with Bluetooth enabled
 
 - `armBootAutoJoin()` no longer returns early when `btEnabled_`; the boot join runs while

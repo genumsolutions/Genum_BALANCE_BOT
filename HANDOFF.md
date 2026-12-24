@@ -1,6 +1,17 @@
 # Balance Bot (`Genum_BALANCE_BOT`) — handoff for the next agent
 
-Updated: 2026-12-23 (FW 1.0.13)
+Updated: 2026-12-24 (FW 1.0.14 source; 1.0.13 flashed)
+
+## Update 2026-12-24 (FW 1.0.14, NOT flashed)
+- Removed the one-shot clean-slate wipe in `Genum_BALANCE_BOT.ino` (invariant 19:
+  firmware version changes never erase stored data; FACTORY;RESET is the only wipe).
+  See `TRACKS/SESSION-2026-12-24-FIXES.md`.
+- Router memory: `ROUTERS;USE` new-router branch now persists `wifi_ssid`/`wifi_pass`.
+- Router/setting changes now set the OLED status line and push STATE
+  (`announceChangeStatus()`); `whitelistedStatus()` passes them; app whitelist matches.
+- FW_VERSION 1.0.13 -> 1.0.14. Contract 0 failures, web page JS PASS, compile exit 0
+  (core 4.0.0). **Not flashed, not device-tested.** After the 1.0.13 wipe, save the
+  router once more; after that routers persist across flashes.
 
 ## Snapshot
 
