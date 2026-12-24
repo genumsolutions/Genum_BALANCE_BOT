@@ -110,6 +110,7 @@ bool BluetoothComm::begin() {
     // opens when a client actually appears (see connected()).
     lastProgressMs_ = millis();
     txSinceAttach_ = false;
+    rxSinceAttach_ = false;
     attached_ = false;
   }
   TRANSPORT_POWER_EXIT_CRITICAL();
@@ -230,6 +231,7 @@ int BluetoothComm::read() {
   int c = SerialBT.read();
   if (c >= 0) {
     lastActivityMs = millis();
+    rxSinceAttach_ = true;
     // 2026-12-01: a byte FROM the phone is progress too. Before this, only a
     // successful write counted, so a link the app was actively driving could
     // still be declared stalled by a write-side hiccup.
@@ -245,6 +247,7 @@ size_t BluetoothComm::readBytes(char* buf, size_t len, unsigned long timeoutMs) 
   size_t n = SerialBT.readBytes(buf, len);
   if (n > 0) {
     lastActivityMs = millis();
+    rxSinceAttach_ = true;
     lastProgressMs_ = millis();  // 2026-12-01: RX is liveness as well as TX
     buf[(n < len) ? n : len - 1] = '\0';
   }
@@ -336,6 +339,7 @@ bool BluetoothComm::connected() {
     // The next attachment starts a fresh measurement.
     attached_ = false;
     txSinceAttach_ = false;
+    rxSinceAttach_ = false;
     return false;
   }
   if (!attached_) {
@@ -349,14 +353,33 @@ bool BluetoothComm::connected() {
     Serial.printf("[BT] SPP client attached (heap=%u)\n",
                   static_cast<unsigned>(ESP.getFreeHeap()));
   }
-  if (sppWedged()) {
-    static unsigned long lastStallLogMs = 0;
-    if (lastStallLogMs == 0 || millis() - lastStallLogMs > 5000ul) {
-      lastStallLogMs = millis();
-      Serial.printf("[BT] SPP stalled - no RX/TX progress for %lu ms (heap=%u)\n",
+  // A real app session sends REQ_STATE immediately after the RFCOMM socket
+  // opens. Until that first byte arrives this is a half-open / stale phone
+  // attempt: do not report connected (so Wi-Fi is NOT parked and no STATE is
+  // written into a socket nobody reads), and drop it after the short stall
+  // window so the phone's native connect clears its ALREADY_CONNECTING state.
+  if (!rxSinceAttach_) {
+    if (millis() - lastProgressMs_ > BT_SPP_STALL_MS) {
+      Serial.printf("[BT] SPP stale - no app data for %lu ms, disconnecting "
+                    "(heap=%u)\n",
                     static_cast<unsigned long>(millis() - lastProgressMs_),
                     static_cast<unsigned>(ESP.getFreeHeap()));
+      (void)SerialBT.disconnect();
+      attached_ = false;
+      txSinceAttach_ = false;
+      rxSinceAttach_ = false;
     }
+    return false;
+  }
+  if (sppWedged()) {
+    Serial.printf("[BT] SPP stalled - no RX/TX progress for %lu ms, "
+                  "disconnecting (heap=%u)\n",
+                  static_cast<unsigned long>(millis() - lastProgressMs_),
+                  static_cast<unsigned>(ESP.getFreeHeap()));
+    (void)SerialBT.disconnect();
+    attached_ = false;
+    txSinceAttach_ = false;
+    rxSinceAttach_ = false;
     return false;
   }
   return true;
@@ -368,6 +391,7 @@ void BluetoothComm::markClientDropped() {
   attached_ = false;
   clientDroppedMs_ = millis();
   txSinceAttach_ = false;
+  rxSinceAttach_ = false;
   lastProgressMs_ = millis();
   // Stall detection (sppWedged, 5 s) handles dead connections. No drop latch.
   TRANSPORT_POWER_EXIT_CRITICAL();

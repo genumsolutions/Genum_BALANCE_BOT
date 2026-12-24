@@ -109,3 +109,27 @@ the workspace root.
   `[WIFI]` / `[BT]` / `[STATE]` lines (both links up, heap ~23 KB).
 - Next: reproduce the failed app connect over BT and Wi-Fi while capturing COM5
   at 115200 baud; the trace shows whether the phone reaches AP/HTTP/WS/SPP.
+
+## 1.0.17 (2026-12-24 stale SPP lockout fix)
+
+- Live serial trace `.tmp/bot-live-1016.log` showed the fault: the phone opened
+  an SPP RFCOMM socket (`[BT] SPP client attached heap=20224`) but sent NO app
+  command (`[BT] RX token=...` absent). Firmware treated that half-open socket
+  as connected, called `radioOffForBt()` / parked the own AP, dropped the
+  router STA, and kept writing STATE into a socket the app was not reading.
+  Because the app had abandoned the connect attempt (timed-out/pending native
+  dial), the next dial hit `ALREADY_CONNECTING` ("already attempting") and Wi-Fi
+  could not answer while the radio stayed off.
+- Fix: `BluetoothComm::connected()` now requires the app's first byte
+  (`rxSinceAttach_`) before reporting connected, so a half-open/stale attach
+  never parks Wi-Fi or receives STATE writes. A stale attach with no app data
+  is actively disconnected with `SerialBT.disconnect()` after 5 s; the normal
+  RX/TX stall path also disconnects actively instead of only returning false.
+- Restored `BT_SPP_STALL_MS` 30000 -> 5000 (bot's proven value). The app polls
+  REQ_STATE every 2 s, so 5 s is safe; it releases Wi-Fi quickly after a dead
+  attach.
+- `FW_VERSION` 1.0.17. Gates PASS, compile EXIT=0 (core 4.0.0, huge_app), app
+  bin `build_out_1017/Genum_BALANCE_BOT.ino.bin` (1,948,576 B, sha256
+  `23b9b992997a52eafb757e68e2c9d8a029fe137414e6e16b5dc58777a50cad92`).
+- NOT flashed: COM port was absent after the live test (bot USB unplugged/browned
+  out). Flash app-only at `0x10000` when USB returns, then retry BT and Wi-Fi.
