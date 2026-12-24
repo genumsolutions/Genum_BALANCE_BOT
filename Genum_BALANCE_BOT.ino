@@ -127,7 +127,7 @@ void setup() {
   {
     Preferences meta;
     if (meta.begin("botmeta", false)) {
-      constexpr uint32_t CLEAN_SLATE_MARK = 0x3013u;
+      constexpr uint32_t CLEAN_SLATE_MARK = 0x1013u;
       if (meta.getUInt("clean_slate", 0) != CLEAN_SLATE_MARK) {
         Preferences cfg;
         if (cfg.begin("botcfg", false)) {
