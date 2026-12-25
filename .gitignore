@@ -25,3 +25,9 @@ __pycache__/
 
 # build artifacts
 build_out_*/
+
+# remote build artifact folders
+build_out_1014/
+build_out_1015/
+build_out_1016/
+build_out_1017/

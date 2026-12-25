@@ -147,11 +147,21 @@ void ModeManager::buildCapsMap(char* buf, size_t bufLen) const {
 // display noise; the app whitelist is carProtocol.ts ALLOWED_DRIVE_STATUSES).
 static void whitelistedStatus(const char* raw, char* out, size_t outLen) {
   static const char* const kAllowed[] = { "Forward", "Backward", "Left", "Right", "Stopped" };
+  // Router/setting change notices: the status line must reflect a router or
+  // setting change on the OLED, the web page and the app mirror.
+  static const char* const kChange[] = {
+    "Router switch", "Router saved", "Router deleted", "Routers cleared",
+    "Own hotspot", "WiFi saved", "Auto-join ON", "Auto-join OFF",
+    "Page ON", "Page OFF"
+  };
   if (raw && raw[0]) {
     for (const char* a : kAllowed) {
       if (strncasecmp(raw, a, strlen(a)) == 0) { snprintf(out, outLen, "%s", a); return; }
     }
     if (strncasecmp(raw, "Speed", 5) == 0) { snprintf(out, outLen, "Speed set"); return; }
+    for (const char* a : kChange) {
+      if (strncasecmp(raw, a, strlen(a)) == 0) { snprintf(out, outLen, "%s", a); return; }
+    }
   }
   // Failsafe Stop / Ready / Disconnected / mode change / stub screens are all
   // safe-stop truths on this car today.
@@ -1231,7 +1241,22 @@ void ModeManager::run() {
       if (ch == '\n') {
         auxLineBuf_[auxLineLen_] = '\0';
         trimWhitespace(auxLineBuf_);
-        if (auxLineLen_ > 0) handleCommand(auxLineBuf_);
+        if (auxLineLen_ > 0) {
+          // Field debug: log the command TOKEN only (never the password tail),
+          // and skip single-character drive frames so the log stays readable.
+          if (!(auxLineLen_ == 1 && strchr("FBLRS", auxLineBuf_[0]))) {
+            char tok[32];
+            size_t ti = 0;
+            while (auxLineBuf_[ti] && auxLineBuf_[ti] != ';' && ti < sizeof(tok) - 1) {
+              tok[ti] = auxLineBuf_[ti];
+              ++ti;
+            }
+            tok[ti] = '\0';
+            Serial.printf("[BT] RX token=%s len=%u\n", tok,
+                          static_cast<unsigned>(auxLineLen_));
+          }
+          handleCommand(auxLineBuf_);
+        }
         auxLineLen_ = 0;
       } else if (auxLineLen_ < AUX_LINE_LEN - 1) {
         auxLineBuf_[auxLineLen_++] = static_cast<char>(ch);

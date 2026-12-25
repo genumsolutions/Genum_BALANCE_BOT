@@ -58,6 +58,11 @@ private:
   unsigned long lastActivityMs = 0;
   bool attached_ = false;
   bool txSinceAttach_ = false;
+  // A phone can open the RFCOMM socket while its app is still in a stale
+  // connect attempt (no REQ_STATE ever arrives). Such an attachment must not
+  // own the link or park Wi-Fi: count it connected only after the app sends
+  // its first byte, and drop it after BT_SPP_STALL_MS of silence.
+  bool rxSinceAttach_ = false;
   unsigned long lastProgressMs_ = 0;
   unsigned long clientDroppedMs_ = 0;
 };

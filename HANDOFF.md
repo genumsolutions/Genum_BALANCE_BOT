@@ -1,6 +1,24 @@
 # Balance Bot (`Genum_BALANCE_BOT`) — handoff for the next agent
 
-Updated: 2026-12-23 (FW 1.0.13)
+Updated: 2026-12-24 (FW 1.0.14 flashed)
+
+## Update 2026-12-24 (FW 1.0.14 FLASHED on COM5)
+- 1.0.14 flashed app-only at 0x10000 on COM5 (MAC 3c:e9:0e:41:d8:fc, hash verified).
+  Boot log `.tmp/bot-boot-1014.log`: `FW_VERSION=1.0.14`, MPU6050 OK, boot router
+  join nijandangal_2.4 -> 192.168.1.78 (adopted last-good; stored router was wiped
+  by the old 1.0.13 clean slate - save it once in the page), BT up after join.
+  Build: `build_out_1014/Genum_BALANCE_BOT.ino.bin`, sha256 `fd4d6478...ba9c10`.
+- Remaining: device tests (router save + reboot, status line changes, OLED,
+  phone mirror, BT reconnect).
+- Removed the one-shot clean-slate wipe in `Genum_BALANCE_BOT.ino` (invariant 19:
+  firmware version changes never erase stored data; FACTORY;RESET is the only wipe).
+  See `TRACKS/SESSION-2026-12-24-FIXES.md`.
+- Router memory: `ROUTERS;USE` new-router branch now persists `wifi_ssid`/`wifi_pass`.
+- Router/setting changes now set the OLED status line and push STATE
+  (`announceChangeStatus()`); `whitelistedStatus()` passes them; app whitelist matches.
+- FW_VERSION 1.0.13 -> 1.0.14. Contract 0 failures, web page JS PASS, compile exit 0
+  (core 4.0.0). **Not flashed, not device-tested.** After the 1.0.13 wipe, save the
+  router once more; after that routers persist across flashes.
 
 ## Snapshot
 
@@ -200,3 +218,16 @@ recipe (same as the 2WD1M repo):
 - [ ] M3: Verify ESP remote + phone app end-to-end.
 - [ ] M4: Tune PID / defaults on real hardware.
 - [x] M5: Repo created and pushed as `Genum_BALANCE_BOT`.
+
+## 2026-12-24 late — 1.0.15 compiled, not flashed
+
+- Global router switch: `ROUTERS;USE/ADD/DEL/CLEAR` arm the switch even over
+  Bluetooth (`radioDown_`); it runs when BT leaves. No Wi-Fi step while BT owns
+  the radio.
+- BT stability on a router: `LINK_OWNER_HOLD_MS` 250 ms, `BT_SPP_STALL_MS`
+  30000 ms, `LINK;DROP;BT` no longer re-advertises BT during the Wi-Fi handoff,
+  `WiFi.setSleep(false)` re-asserted after STA join.
+- `FW_VERSION` 1.0.15. App bin compiled at `build_out_1015/` (sha256
+  `e20b991c…f7ee6`, 1,944,768 B). NOT flashed: COM port absent.
+- Flash app-only at `0x10000`, MAC `3c:e9:0e:41:d8:fc`. Do not use the merged bin.
+- Details + device checks: `TRACKS/SESSION-2026-12-24-FIXES.md`.

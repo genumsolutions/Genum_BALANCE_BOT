@@ -4,6 +4,44 @@
 
 Per-release firmware notes, newest first.
 
+## 1.0.14 (2026-12-24) - router memory, status notices, no clean-slate wipe
+
+- Removed the legacy one-shot clean-slate block (`CLEAN_SLATE_MARK 0x1013`) from
+  `Genum_BALANCE_BOT.ino`. It wiped `botcfg` (routers, pair, toggles) on the first
+  boot of a new mark. Invariant 19: a firmware change never erases stored data;
+  `FACTORY;RESET` is the only wipe.
+- `ROUTERS;USE` on a newly added router now also persists `wifi_ssid` / `wifi_pass`,
+  so the active pair survives a reboot before association.
+- `WebServerComm.cpp`: new `announceChangeStatus()` sets the OLED status and pushes
+  one STATE frame on router/setting changes (Auto-join ON/OFF, Page ON/OFF,
+  WiFi saved, Router saved/deleted/cleared/switch, Own hotspot).
+- `ModeManager.cpp`: `whitelistedStatus()` passes those change notices through.
+- `Oled_1_3.cpp`: header comment now says Balance Bot (no servo).
+- FW_VERSION 1.0.13 -> 1.0.14. Contract 0 failures, web page JS PASS, compile exit 0
+  (core 4.0.0, huge_app; 1,944,594 bytes, 61%).
+- Flashed app-only at 0x10000 on COM5 (MAC 3c:e9:0e:41:d8:fc, hash verified) on
+  2026-12-24. Boot log shows FW_VERSION=1.0.14, MPU6050 OK, boot router join
+  nijandangal_2.4 -> 192.168.1.78, BT up after join. Device tests still owed:
+  router save + reboot, status line changes, OLED, phone mirror, BT reconnect.
+
+## 1.0.13 (2026-12-23) - boot router auto-join runs with Bluetooth enabled
+
+- `armBootAutoJoin()` no longer returns early when `btEnabled_`; the boot join runs while
+  classic BT is held by `bootJoinBusy()` (setup + loop), then BT starts after the join resolves.
+- FW_VERSION 1.0.12 -> 1.0.13. Contract 0 failures, compile exit 0.
+- NOT flashed yet (no USB port at session end); not device-verified.
+
+## 1.0.12 (2026-12-23) - Bluetooth re-advertises immediately on any link drop
+
+- LINK;DROP handler: re-advertise BT after ANY explicit drop (`droppingBt || droppingWifi`),
+  not only a BT drop. Retry cadence 2000 -> 500 ms.
+- `arbitrateLinkOwnership()`: clear `btParked` immediately when Wi-Fi drops.
+- `LINK_OWNER_HOLD_MS` 250 -> 2000 ms; 200 ms/100 ms pauses around Wi-Fi stop/start
+  (removes ESP-IDF netstack 12308 re-init error).
+- Flashed app-only at 0x10000 on COM5, hash verified; boot `FW_VERSION=1.0.12`.
+- Device test: repeated BT and own-hotspot reconnect cycles worked; first BT connect after
+  a Wi-Fi drop still failed with "already attempting" on the old phone JS bundle.
+
 ## 4.0.4 (2026-12-18) - instant drive by default
 
 - Soft-start ramp OFF by default (rampEnabled_ false at boot/factory reset); STOP stays instant.
