@@ -21,7 +21,7 @@ The owner says all of this is already resolved on the 4WD4M car.
 ## Root cause (the big one)
 The car was running the **3.0.7** image, not this tree. Evidence:
 - OLED showed `3.0.7`.
-- `.build/Genum_2WD1M_CAR_NEW.ino.bin` was dated **Dec 5** and its hash was
+- `.build/Genum_2WD1M_CAR.ino.bin` was dated **Dec 5** and its hash was
   `d29f2ec47a1a2fd349ea185741bc32520d5ebfe878887199af05a11d844cc41d` — the
   exact CI-built 3.0.7 app image named in `DEVICE-TESTS.md`.
 - `Config.h` has said `FW_VERSION "3.0.15"` since 2026-12-12, but that source
@@ -56,7 +56,7 @@ Fix (app, `genumsolutions-app/mobile/src/components/tools/useControlHub.ts`):
 ## Build result (this session)
 - Command: `arduino-cli compile --fqbn esp32:esp32:esp32:PartitionScheme=huge_app --build-path .build .`
 - Sketch: 1843190 B (58%) of program storage.
-- Artifact: `.build/Genum_2WD1M_CAR_NEW.ino.bin`, size 1843344 B,
+- Artifact: `.build/Genum_2WD1M_CAR.ino.bin`, size 1843344 B,
   sha256 `9df2084565db7264ec442a4d2d51cceaa8c971bf4df0bd065fb0c161c2e25ff1`,
   contains the string `3.0.15`.
 ## Flash result (2026-12-13, tethered)

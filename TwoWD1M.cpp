@@ -73,7 +73,6 @@ bool TwoWD1M::handleCommand(const char* cmdBuf, MotorControl* motor, uint16_t &s
 
   // Real steering servo: SERVO0 .. SERVO180 (center 90), clamped to ±steerLimit.
   if (strncasecmp(cmdBuf, "SERVO", 5) == 0) {
-    if constexpr (SERVO_PIN < 0) return true;  // Balance Bot: no servo, consume and ignore
     int val = atoi(cmdBuf + 5);
     if (val < 0) val = 0;
     if (val > 180) val = 180;

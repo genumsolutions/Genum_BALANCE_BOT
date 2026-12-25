@@ -1,20 +1,20 @@
 // =====================================================================
-// Genum_BALANCE_BOT — multimode 2WD1M car firmware (ESP32 + L298N + servo)
+// Genum_2WD1M_CAR — multimode 2WD1M car firmware (ESP32 + L298N + servo)
 // File: ModeManager.cpp — mode engine: handleCommand() single path (T-1),
 //       registry gating, failsafe, STATE/CAP/NACK broadcast
 // Property of GENUM SOLUTIONS PVT. LTD.
 // =====================================================================
 #include "ModeManager.h"
-#include "WebServerComm.h"
 #include "AutoControl.h"
+#include "WebServerComm.h"
 #include "ParamsStore.h"
 #include "CrashLog.h"
 #include <Arduino.h>
+#include <esp_task_wdt.h>
 #include <WiFi.h>
 #include <string.h>
 #include <ctype.h>
 #include "TwoWD1M.h"
-#include "esp_task_wdt.h"
 
 static uint32_t defaultNow() { return millis(); }
 
@@ -115,6 +115,10 @@ const ModeManager::ModeEntry& ModeManager::registryFor(Mode m) {
   return MODE_REGISTRY[0];
 }
 
+const char* ModeManager::modeToCommandToken(Mode m) {
+  return registryFor(m).token;
+}
+
 const char* ModeManager::getModeToken() const {
   return registryFor(currentMode_).token;
 }
@@ -159,6 +163,7 @@ ModeManager::ModeManager(MotorControl* motor, CommInterface* primaryComm, OledDi
     comm_(primaryComm),
     auxComm_(nullptr),
     oled_(oled),
+    autoControl_(nullptr),
     currentMode_(Mode::M2WD1M),
     lastCommandTimeMs_(0),
     speed_(MIN_SPEED),
@@ -172,7 +177,6 @@ ModeManager::ModeManager(MotorControl* motor, CommInterface* primaryComm, OledDi
     pendingModeSpeedSave_(false),
     modeSpeedSaveMs_(0),
     nowFn_(defaultNow),
-    autoControl_(nullptr),
     lastBtMs_(0)
 {
   statusText_[0] = '\0';
@@ -274,9 +278,7 @@ void ModeManager::queueReply(const char* text) {
   pendingReply_[sizeof(pendingReply_) - 1] = '\0';
 }
 
-ModeManager::~ModeManager() {
-  if (autoControl_) { delete autoControl_; autoControl_ = nullptr; }
-}
+ModeManager::~ModeManager() { if (autoControl_) { delete autoControl_; autoControl_ = nullptr; } }
 
 const char* ModeManager::modeToString(Mode m) const {
   return registryFor(m).displayName;  // registry-driven (D-2)
@@ -373,6 +375,13 @@ void ModeManager::setExtraInfo(const char* info) {
   if (oled_) oled_->draw(statusText_, speed_, isConnectedNow(), getModeString(), extraInfo_);
 }
 
+size_t ModeManager::getStatusText(char* buf, size_t bufLen) const {
+  if (!buf || bufLen == 0) return 0;
+  strncpy(buf, statusText_, bufLen - 1);
+  buf[bufLen - 1] = '\0';
+  return strlen(buf);
+}
+
 int ModeManager::getSpeed() const { return static_cast<int>(speed_); }
 ModeManager::Mode ModeManager::getMode() const { return currentMode_; }
 const char* ModeManager::getModeString() const { return modeToString(currentMode_); }
@@ -427,15 +436,11 @@ void ModeManager::setMode(Mode newMode) {
 
   bool conn = isConnectedNow();
   snprintf(statusText_, STATUS_TEXT_LEN, "mode changed.");
-  // AUTO: compose the PID/offset frame + live tilt status before drawing.
-  if (currentMode_ == Mode::AUTO && autoControl_) composeAutoFrame();
   // W-9/T-18: a mode change must ALWAYS produce one immediate OLED frame —
   // bypass the status-changed check and the draw throttle (W-3-style early
   // path). MANUAL entry rendered slowly on hardware because this draw was
   // skipped when the status text repeated.
   if (oled_) oled_->draw(statusText_, speed_, conn, modeToString(currentMode_), extraInfo_);
-  strncpy(lastOledExtra_, extraInfo_, EXTRA_INFO_LEN - 1);
-  lastOledExtra_[EXTRA_INFO_LEN - 1] = '\0';
   strncpy(lastOledStatus_, statusText_, STATUS_TEXT_LEN - 1);
   lastOledStatus_[STATUS_TEXT_LEN - 1] = '\0';
   lastOledMs_ = nowFn_();
@@ -457,19 +462,11 @@ void ModeManager::setMode(Mode newMode) {
 }
 
 void ModeManager::cycleMode(int delta) {
-  int step = (delta < 0) ? -1 : 1;
-  int cur = static_cast<int>(currentMode_);
-  // Cycle through EVERY registered mode (LIVE, WIP and CS alike), so the
-  // physical button also lands on the coming-soon modes and the OLED shows
-  // "COMING SOON" for them, matching the app/web dropdown. The car still
-  // gates drive on a stub mode, so nothing moves while one is selected.
-  int next = cur + step;
+  int next = static_cast<int>(currentMode_) + delta;
   if (next >= MODE_COUNT) next = 0;
   if (next < 0) next = MODE_COUNT - 1;
-  Serial.print("[MODE] cycle button -> ");
-  Serial.println(modeToString(static_cast<Mode>(next)));
+  FW_LOG("[MODE] cycle button -> %s\n", modeToString(static_cast<Mode>(next)));
   setMode(static_cast<Mode>(next));
-  return;
 }
 
 static void trimWhitespace(char* s) {
@@ -992,14 +989,6 @@ void ModeManager::sendStateOn(CommInterface& comm) {
       const int pct = map(constrain(rssi, -100, -50), -100, -50, 0, 100);
       snprintf(tKeys + strlen(tKeys), sizeof(tKeys) - strlen(tKeys), ";SIG=%d", pct);
       snprintf(tKeys + strlen(tKeys), sizeof(tKeys) - strlen(tKeys), ";RSSI=%d", rssi);
-      // RSSI diagnostic: throttled serial log for diagnosing unstable Wi-Fi.
-      static unsigned long lastRssiLogMs = 0;
-      if (millis() - lastRssiLogMs >= 10000UL) {
-        lastRssiLogMs = millis();
-        FW_LOG("[RSSI] rssi=%d pct=%d heap=%u max=%u\n", rssi, pct,
-               static_cast<unsigned>(ESP.getFreeHeap()),
-               static_cast<unsigned>(ESP.getMaxAllocHeap()));
-      }
     }
     snprintf(tKeys + strlen(tKeys), sizeof(tKeys) - strlen(tKeys), ";RST=%s", ci.label);
     snprintf(tKeys + strlen(tKeys), sizeof(tKeys) - strlen(tKeys), ";BC=%lu",
@@ -1478,15 +1467,11 @@ void ModeManager::applyBootState() {
     // the refit testbed — would boot the car into a COMING SOON frame; keep
     // 4WD4M instead.
     if (bootMode < MODE_COUNT &&
-        registryFor(static_cast<Mode>(bootMode)).avail == ModeAvail::LIVE &&
-        static_cast<Mode>(bootMode) != Mode::AUTO) {
-      // Balance Bot: never auto-boot into AUTO (motors drive at power-on while
-      // the bot may be lying over, and the AUTO loop starves link handling).
-      // Start in 2WD1M; the user switches to AUTO from the app/remote.
+        registryFor(static_cast<Mode>(bootMode)).avail == ModeAvail::LIVE) {
       currentMode_ = static_cast<Mode>(bootMode);
+      // T-41 (round-3): level-1 so reboot-restore is visible on the flash
+      // session.
       FW_LOG("[BOOT] Restored mode=%s\n", modeToString(currentMode_));
-    } else if (bootMode < MODE_COUNT && static_cast<Mode>(bootMode) == Mode::AUTO) {
-      FW_LOG("[BOOT] Restored mode=AUTO ignored - starting in 2WD1M.\n");
     } else if (bootMode < MODE_COUNT) {
       // Reachable whenever the stored mode is a valid registry row that is not
       // LIVE (WIP/CS) — the case the branch above used to swallow.
@@ -1534,35 +1519,9 @@ void ModeManager::applyBootState() {
     Serial.printf("[BOOT] ramp=%d (loaded=%d)\n", (motor_ && motor_->isRampEnabled()) ? 1 : 0, loaded ? 1 : 0);
   }
 
-  // AUTO boot restore (ported from old Genum_SELF_BALANCE_CAR): load persisted
-  // PID/offset into the controller when the restored mode is AUTO.
-  if (autoControl_) {
-    if (currentMode_ == Mode::AUTO) {
-      PersistedParams persisted;
-      if (paramsLoad(persisted)) {
-        autoControl_->applyReceivedTelemetry(persisted, false);
-        autoControl_->setPID(persisted.kp, persisted.ki, persisted.kd, false);
-        autoControl_->setImuOffset(persisted.off);
-        currentTelemetry_.hasKp = true; currentTelemetry_.kp = persisted.kp;
-        currentTelemetry_.hasKi = true; currentTelemetry_.ki = persisted.ki;
-        currentTelemetry_.hasKd = true; currentTelemetry_.kd = persisted.kd;
-        currentTelemetry_.hasOff = true; currentTelemetry_.off = persisted.off;
-        if (persisted.lastOut >= 0) { currentTelemetry_.hasOut = true; currentTelemetry_.out = persisted.lastOut; }
-      } else {
-        FW_LOG("[BOOT] No persisted AUTO params found; using defaults\n");
-      }
-    }
-    autoControl_->resetFall();
-  }
-  if (currentMode_ != Mode::AUTO) {
-    strncpy(extraInfo_, netInfo_, EXTRA_INFO_LEN - 1);
-    extraInfo_[EXTRA_INFO_LEN - 1] = '\0';
-  }
-
   // T-18 parity: push registry truth to the OLED (token + capability flags),
   // then one immediate frame so the restored mode renders on boot.
   snprintf(statusText_, STATUS_TEXT_LEN, "Ready");
-  if (currentMode_ == Mode::AUTO && autoControl_) composeAutoFrame();
   if (oled_) {
     oled_->setModeContext(getModeToken(),
                           registryFor(currentMode_).isStub(),
@@ -1573,8 +1532,6 @@ void ModeManager::applyBootState() {
   }
   strncpy(lastOledStatus_, statusText_, STATUS_TEXT_LEN - 1);
   lastOledStatus_[STATUS_TEXT_LEN - 1] = '\0';
-  strncpy(lastOledExtra_, extraInfo_, EXTRA_INFO_LEN - 1);
-  lastOledExtra_[EXTRA_INFO_LEN - 1] = '\0';
   lastOledMs_ = nowFn_();
 }
 
@@ -1584,6 +1541,10 @@ void ModeManager::applyBootState() {
 // an early command cannot pulse the servo or move the car.
 void ModeManager::beginSteeringServo() {
   steeringServo_.begin();
+}
+
+void ModeManager::setNowProvider(NowFn nowFn) {
+  nowFn_ = nowFn ? nowFn : defaultNow;
 }
 
 void ModeManager::setSpeed(int newSpeed) {
@@ -1609,6 +1570,11 @@ int ModeManager::getTrim() const {
 
 int ModeManager::getSteerLimit() const {
   return g_steerLimit;
+}
+
+void ModeManager::setDriveTrim(int16_t t) {
+  driveTrim_ = t;
+  g_2wd1mHandler.setTrim(t);
 }
 
 void ModeManager::setModeFromString(const char* modeStr) {

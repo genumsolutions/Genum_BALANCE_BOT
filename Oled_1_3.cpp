@@ -1,5 +1,5 @@
 // =====================================================================
-// Genum_BALANCE_BOT — multimode 2WD1M car firmware (ESP32 + L298N + servo)
+// Genum_2WD1M_CAR — multimode 2WD1M car firmware (ESP32 + L298N + servo)
 // File: Oled_1_3.cpp — SH1106 1.3" UI: dashboards + stub COMING SOON frames.
 //       (U-79 removed ESP_SER from the mode registry and with it the old
 //       "signal bars + RSSI + IP" layout; redrawNow() now draws only the LIVE
@@ -151,7 +151,6 @@ bool Oled_1_3::advanceRotationPhases(uint32_t nowMs) {
   return true;
 }
 
-
 // Balance Bot AUTO telemetry string:
 // "Kp=..,Ki=..,Kd=..,OUT=..,OFF=..deg,OBS=..,FS=..,SPD=.."
 static void parseAutoExtra(const char* extra, float& kp, float& ki, float& kd, float& off,
@@ -273,7 +272,7 @@ void Oled_1_3::redrawNow(int speed, bool connected) {
   // Header 2: "Mode : <display name>" (registry display name rides in modeBuf)
   char heading2[64];
   snprintf(heading2, sizeof(heading2), "Mode : %s",
-           modeBuf[0] ? modeBuf : "");
+           (modeBuf && modeBuf[0]) ? modeBuf : "");
   u8g2->setFont(fontH2);
   int h2W = u8g2->getStrWidth(heading2);
   if (h2W > usableW) {
@@ -395,6 +394,7 @@ void Oled_1_3::redrawNow(int speed, bool connected) {
   // routers are shown on the page and in the app as an unordered set, which is
   // what "treat all router networks equally" asks for.
   if (isApFallback) {
+    const char* apName = extraBuf + 3;
     const char* comma = strchr(extraBuf, ',');
     if (comma) {
       size_t nlen = static_cast<size_t>(comma - extraBuf - 3);

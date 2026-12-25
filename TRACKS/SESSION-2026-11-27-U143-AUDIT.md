@@ -4,7 +4,7 @@ Written **before** any code change in this round, as instructed. Every row says
 what the code does TODAY, where, and the verdict. Source-level evidence only:
 nothing here is a flash/bench result (F-61).
 
-Cars reviewed line by line: `Genum_2WD1M_CAR_NEW` (all `.ino/.cpp/.h`, page,
+Cars reviewed line by line: `Genum_2WD1M_CAR` (all `.ino/.cpp/.h`, page,
 tools) and `Genum_4WD4M_CAR` (same files, diffed against the 2WD tree). The two
 trees are the same code base with the LIVE-mode registry flipped and the 2WD
 steering-servo/trim path added; every functional difference found was one of
@@ -19,7 +19,7 @@ those two deliberate ones plus identity strings (see § Parity).
 | On boot the last two OLED rows alternate Bluetooth ⇄ Wi-Fi | `Oled_1_3::advanceRotationPhases()` (`Oled_1_3.cpp:139`), called from `tick()` every loop, repaint every `ROTATE_INTERVAL_MS = 1000` | OK |
 | Blinking is driven even when nothing else changes | `ModeManager::run()` calls `oled_->tick()`; `tick()` repaints only on a visible flip | OK (this was S-01/U-107b) |
 | When one method connects, the blinking stops and only that method is shown | `redrawNow()` link branch (`Oled_1_3.cpp:403`) keyed on `linkConnected` + `linkMethodBuf` from `setLinkContext()` | OK (S-01) |
-| The other method is turned off when one connects | `arbitrateLinkOwnership()` (`Genum_2WD1M_CAR_NEW.ino:419`): Wi-Fi live ⇒ `btComm.stop()`; BT live ⇒ `webServerComm.suspendAP()` | OK (U-129; both reopen after `LINK_OWNER_HOLD_MS` = 4 s with no client) |
+| The other method is turned off when one connects | `arbitrateLinkOwnership()` (`Genum_2WD1M_CAR.ino:419`): Wi-Fi live ⇒ `btComm.stop()`; BT live ⇒ `webServerComm.suspendAP()` | OK (U-129; both reopen after `LINK_OWNER_HOLD_MS` = 4 s with no client) |
 
 ## 2. State survives a power cycle, including the router
 

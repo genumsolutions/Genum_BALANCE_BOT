@@ -1,4 +1,4 @@
-# DEVICE-TESTS — Genum_2WD1M_CAR_NEW
+# DEVICE-TESTS — Genum_2WD1M_CAR
 
 > Owner-at-the-bench sheets. Test order per standing rule: physical remote first — EXCEPT this
 > car, until O-3 (remote pairing update for `2WD1M Car`) lands → app-first for round 1.
@@ -63,7 +63,7 @@ hash mismatch, gate failure, push failure), do these things in order:
   in the build anyway. Not diagnosed further.
 - **Rollback 2026-12-16 14:50:** owner asked to go back to the last stable
   version. Repo code files restored to tag `v3.0.23` (diff 0; commits kept,
-  no history rewrite). Flashed `organize/builds/2wd/Genum_2WD1M_CAR_NEW.ino.bin`
+  no history rewrite). Flashed `organize/builds/2wd/Genum_2WD1M_CAR.ino.bin`
   (sha256 `d4d134a4...`, 1,847,056 B) on COM3 after MAC check: 1,847,056 B
   written, `Hash of data verified`, exit 0. Log
   `organize/logs/2wd-flash-3023-r2-2026-12-16.log`. 3.0.26 image stays in
@@ -99,7 +99,7 @@ hash mismatch, gate failure, push failure), do these things in order:
 - [ ] **3.0.26-7 Long app drive + steer (300 s) with serial.** No BROWNOUT =
   306-5 pass. Any `BROWNOUT` line = 306-5 still open (power fix needed).
 - [ ] **3.0.26-8 Rollback ready.** If connections fail on 3.0.26, re-flash
-  `organize/builds/2wd/Genum_2WD1M_CAR_NEW.ino.bin` (3.0.23) and revert the
+  `organize/builds/2wd/Genum_2WD1M_CAR.ino.bin` (3.0.23) and revert the
   3.0.26 commit.
 
 ## 2026-12-16 live serial capture — BT connect crash (PANIC) + brownouts
@@ -132,7 +132,7 @@ hash mismatch, gate failure, push failure), do these things in order:
   BT-link Wi-Fi-off/un-init path (radioOffForBt/radioOnAfterBt) and
   re-check 306-5 power.
 - **2026-12-16 rollback to 3.0.23:** owner chose the previous working
-  build. Flashed `organize/builds/2wd/Genum_2WD1M_CAR_NEW.ino.bin`
+  build. Flashed `organize/builds/2wd/Genum_2WD1M_CAR.ino.bin`
   (sha256 `d4d134a4...`) on COM3, MAC confirmed, hash verified, clean boot
   (BROWNOUT record, crash count 93 at the time). Repo main reverted the
   3.0.24 and 3.0.25 code commits back to the 3.0.23 code (backup branch

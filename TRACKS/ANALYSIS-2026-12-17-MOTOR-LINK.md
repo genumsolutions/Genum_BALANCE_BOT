@@ -1,8 +1,8 @@
 # 2WD1M Car — Motor/Steering Logic and Link Switching Analysis (2026-12-17)
 
 Status: analysis only. No firmware code was changed for this document.
-Base: `Genum_2WD1M_CAR_NEW` working tree at 2026-12-17 (FW 4.0.0 + RESTART handler).
-Files read: `Genum_2WD1M_CAR_NEW.ino`, `TwoWD1M.cpp`, `L298NControl.cpp`,
+Base: `Genum_2WD1M_CAR` working tree at 2026-12-17 (FW 4.0.0 + RESTART handler).
+Files read: `Genum_2WD1M_CAR.ino`, `TwoWD1M.cpp`, `L298NControl.cpp`,
 `SteeringServo.cpp`, `ModeManager.cpp/.h`, `BluetoothComm.cpp`, `WebServerComm.cpp/.h`,
 `Config.h`, plus the Remote app switch flow in `useControlHub.ts` / `DriveControls.tsx`.
 

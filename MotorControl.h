@@ -1,7 +1,7 @@
 #pragma once
 
 // =====================================================================
-// Genum_BALANCE_BOT — multimode 2WD1M car firmware (ESP32 + L298N + servo)
+// Genum_2WD1M_CAR — multimode 2WD1M car firmware (ESP32 + L298N + servo)
 // File: MotorControl.h — abstract motor driver + L298NControl (Action enum)
 // Property of GENUM SOLUTIONS PVT. LTD.
 // =====================================================================

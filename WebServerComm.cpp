@@ -1,5 +1,5 @@
 // =====================================================================
-// Genum_BALANCE_BOT — multimode 2WD1M car firmware (ESP32 + L298N + servo)
+// Genum_2WD1M_CAR — multimode 2WD1M car firmware (ESP32 + L298N + servo)
 // File: WebServerComm.cpp — web + WebSocket server transport: command
 //       queue bridge, JSON status broadcast, WIFICFG provisioning
 // Property of GENUM SOLUTIONS PVT. LTD.
@@ -31,6 +31,8 @@ static_assert(LOOP_TASK_WDT_TIMEOUT_MS - HTTP_BODY_BUDGET_MS >= 1000ul,
               "F-77: leave at least 1s between the page-send budget and the watchdog, "
               "or the parser and the rest of loop() have no room");
 #include <ESPmDNS.h>   // U-74: advertise the car by name on whatever network it is on
+#include <esp_netif.h> // 2026-12-25: AP DHCP-server state (trace only)
+
 
 WebServerComm* WebServerComm::instanceForWs = nullptr;
 
@@ -38,10 +40,9 @@ WebServerComm* WebServerComm::instanceForWs = nullptr;
 static volatile bool g_apStationSeen = false;
 
 #if BOT_DHCP_TRACE
-#include <esp_netif.h>
-// 2026-12-21: the own AP associates a client but the client gets no address
-// (Windows falls back to 169.254.x). Print the DHCP-server truth at the moment
-// it matters: right after the AP comes up and right after a station joins.
+// 2026-12-25: the own AP associates a client but the client gets no address
+// after a Bluetooth session (phone says "unable to connect"). Print the
+// DHCP-server truth right after the AP comes up and right after a station joins.
 static void logDhcpsState(const char* tag) {
   esp_netif_t* ap = esp_netif_get_handle_from_ifkey("WIFI_AP_DEF");
   if (!ap) {
@@ -73,21 +74,18 @@ void WebServerComm::boardIdHex(char* out, size_t outLen) {
 }
 
 WebServerComm::WebServerComm()
-  : staConnectedAtMs_(0), rejoinStep_(REJOIN_STEP_IDLE), modeWaitStartMs_(0), modeDropAttempts_(0),
-    staTimeoutMs_(WIFI_STA_TIMEOUT_MS), staRetryCap_(STA_MAX_RETRIES), mdnsRunning_(false),
-    cmdHead(0), cmdTail(0), cmdCount(0), readPos(0),
-    connectingPending_(false), pendingRejoin_(false), rejoinSuppressed_(false),
-    rejoinFromRouter_(false), retryBeginPending_(false), connectStartMs_(0), lastWifiRetryMs_(0),
-    staRetryCount_(0), staGiveUpLogged_(false), lastApRetryMs_(0),
+  : cmdHead(0), cmdTail(0), cmdCount(0), readPos(0),
+  connectingPending_(false), pendingRejoin_(false), retryBeginPending_(false), rejoinFromRouter_(false), connectStartMs_(0), lastWifiRetryMs_(0),
+  staRetryCount_(0), staGiveUpLogged_(false), lastApRetryMs_(0),
+  mdnsRunning_(false), rejoinStep_(REJOIN_STEP_IDLE), modeWaitStartMs_(0), modeDropAttempts_(0), staConnectedAtMs_(0), staTimeoutMs_(WIFI_STA_TIMEOUT_MS), staRetryCap_(STA_MAX_RETRIES),
+  scanPending_(false), scanBusy_(false), scanStartMs_(0), scanWaitMs_(0), scanCount_(0),
     serverRunning(false), startedAsAP(false), apRunning_(false), apTxPowerLow_(false),
-    modeManager(nullptr),
-    scanPending_(false), scanBusy_(false), scanStartMs_(0), scanWaitMs_(0), scanCount_(0),
-    pendingModeAtMs(0)
+    modeManager(nullptr), pendingModeAtMs(0)
 {
   for (size_t i = 0; i < CMD_QUEUE_LEN; ++i) cmdQueue[i][0] = '\0';
   pendingModeBuf[0] = '\0';
   hasStoredWifi_ = false;
-  routerWanted_ = false;
+  // S-02: the boot join window opens at construction and closes on the first
   // real join verdict - not on the first WIFICFG, or saving a router would
   // re-open it while the car is already running.
   bootJoinPending_ = true;
@@ -665,7 +663,7 @@ void WebServerComm::serveGhostPage() {
   // response, the transport stays up, loop() is never blocked for the
   // F-77 page budget, so BT, WS and the mode ticker keep running.
   static const char ghostHTML[] PROGMEM =
-      "<!doctype html><html><head><meta charset='utf-8'><title>Balance Bot</title>"
+      "<!doctype html><html><head><meta charset='utf-8'><title>2WD1M Car</title>"
       "<style>body{margin:0;background:#111;color:#eee;font-family:-apple-system,BlinkMacSystemFont,"
       "\"Segoe UI\",Roboto,Arial,sans-serif;height:100vh;display:flex;justify-content:"
       "center;align-items:center;text-align:center}</style></head><body>"
@@ -842,8 +840,7 @@ bool WebServerComm::handleRouterCommand(const char* cmd) {
   char reply[160] = "";
   const char* rest = cmd + 7;
 
-  if (rest[0] == '\0' ||
-      (rest[0] == ';' && (rest[1] == '\0' || strncasecmp(rest, ";LIST", 5) == 0))) {
+  if (rest[0] == '\0' || rest[0] == ';' && (rest[1] == '\0' || strncasecmp(rest, ";LIST", 5) == 0)) {
     // ROUTERS / ROUTERS;LIST — names only, never passwords. T-66: the car's
     // OWN network leads the list first while in webserver mode (protected).
     strcpy(reply, "ROUTERS");
@@ -910,7 +907,7 @@ bool WebServerComm::handleRouterCommand(const char* cmd) {
         (ssidLen == strlen(WIFI_AP_NAME) &&
          strncasecmp(ssid, WIFI_AP_NAME, ssidLen) == 0);
     if (isOwnApName) {
-      // T-66: "USE BalanceBot_WiFi" = switch back to the car's own network
+      // T-66: "USE 2WD1MCar_WiFi" = switch back to the car's own network
       // (nothing stored → rejoin to the own AP as the default).
       hasStoredWifi_ = false;
       storedSsid_[0] = '\0';
@@ -928,11 +925,6 @@ bool WebServerComm::handleRouterCommand(const char* cmd) {
       stampConfigWrite(prefs);
       prefs.end();
       snprintf(reply, sizeof(reply), "ROUTERS;USED;%s", WIFI_AP_NAME);
-      // Owner 2026-12-22: nothing is owed to a router any more. Clear every
-      // owed/queued join so the car does not keep thinking Wi-Fi owns the
-      // link (which parked Bluetooth forever). rejoinNetwork() below arms the
-      // switch back to the own hotspot when the web layer is serving.
-      resetJoinState();
       if (serverRunning) rejoinNetwork();
       else updateExtraInfo();
     } else {
@@ -1080,7 +1072,6 @@ bool WebServerComm::handleRouterCommand(const char* cmd) {
         }
         snprintf(reply, sizeof(reply), "ROUTERS;DELETED;%s", ssid);
         if (wasActive) {
-          resetJoinState();
           if (serverRunning) rejoinNetwork();
           else updateExtraInfo();
         }
@@ -1088,7 +1079,7 @@ bool WebServerComm::handleRouterCommand(const char* cmd) {
     }
   } else if (rest[0] == ';' && strncasecmp(rest, ";CLEAR", 6) == 0) {
     // T-62: wipe ALL saved routers + the stored active pair. The car's OWN
-    // network (BalanceBot_WiFi) is virtual/protected — it is never removed.
+    // network (2WD1MCar_WiFi) is virtual/protected — it is never removed.
     savedRouterCount_ = 0;
     for (int i = 0; i < MAX_SAVED_ROUTERS; ++i) {
       savedRouterSsid_[i][0] = '\0';
@@ -1117,7 +1108,6 @@ bool WebServerComm::handleRouterCommand(const char* cmd) {
     lastGoodPass_[0] = '\0';
     snprintf(reply, sizeof(reply), "ROUTERS;CLEARED");
     // The car reverts to its own AP as the network (default) right away.
-    resetJoinState();
     if (serverRunning) rejoinNetwork();
     else updateExtraInfo();
   } else if (rest[0] == ';' && strncasecmp(rest, ";SCAN", 5) == 0) {
@@ -1483,7 +1473,7 @@ size_t WebServerComm::buildScanJson(char* buf, size_t bufLen) const {
 
 // T-49: names-only SPP line — "NETW;<ssid1>;<ssid2>;..." (fed to the remote's
 // SW saved-networks menu). Never contains passwords. T-66: the car's own
-// network (BalanceBot_WiFi) leads the list first while in webserver mode.
+// network (2WD1MCar_WiFi) leads the list first while in webserver mode.
 void WebServerComm::buildNetworksLine(char* buf, size_t bufLen) {
   if (!buf || bufLen == 0) return;
   strncpy(buf, "NETW", bufLen - 1);
@@ -1577,7 +1567,7 @@ void WebServerComm::startOwnAP() {
   // T-71 (round-11): keep the radio beaconing for the whole webserver session.
   // In WIFI_AP_STA the STA side scans/associates to a saved router; with the
   // default duty-cycling the softAP can blink out right when a phone races to
-  // join `BalanceBot_WiFi`, which surfaces as Android's intermittent "unable
+  // join `2WD1MCar_WiFi`, which surfaces as Android's intermittent "unable
   // to connect" from the phone's Wi-Fi search/connect menus.
   // setSleep(false) removes those gaps; explicit open-AP params (no password,
   // channel 1 follows the STA router in AP_STA, visible, up to 4 clients) keep
@@ -1656,7 +1646,7 @@ void WebServerComm::startOwnAP() {
   apTxPowerLow_ = true;  // handle() raises this once the boot window has passed
   // CRITICAL: disable WiFi sleep modulation — this prevents beacon gaps that
   // cause Android 'obtaining IP' timeouts. Without this, the beacon can blink
-  // out right when a phone races to join BalanceBot_WiFi, which surfaces as
+  // out right when a phone races to join 2WD1MCar_WiFi, which surfaces as
   // Android's intermittent 'unable to connect' from the phone's Wi-Fi
   // search/connect menus.
   WiFi.setSleep(false);
@@ -1672,6 +1662,8 @@ void WebServerComm::startOwnAP() {
   }
   apRunning_ = true;
   apName_ = apName;
+  // Trace only (no driver action): proves whether the AP's DHCP server is
+  // STARTED after each bring-up.
 #if BOT_DHCP_TRACE
   logDhcpsState("ap-up");
 #endif
@@ -1680,7 +1672,7 @@ void WebServerComm::startOwnAP() {
   static bool apEventsHooked = false;
   if (!apEventsHooked) {
     apEventsHooked = true;
-    WiFi.onEvent([](WiFiEvent_t event) {
+    WiFi.onEvent([](WiFiEvent_t event, WiFiEventInfo_t info) {
       if (event == ARDUINO_EVENT_WIFI_AP_STACONNECTED) {
         g_apStationSeen = true;
 #if BOT_DHCP_TRACE
@@ -1689,8 +1681,16 @@ void WebServerComm::startOwnAP() {
       } else if (event == ARDUINO_EVENT_WIFI_AP_STADISCONNECTED) {
         g_apStationSeen = false;
 #if BOT_DHCP_TRACE
-        Serial.printf("[AP] station left (heap=%u)\n", (unsigned)ESP.getFreeHeap());
+        Serial.printf("[AP] station left reason=%d heap=%u\n",
+                      (int)info.wifi_ap_stadisconnected.reason,
+                      (unsigned)ESP.getFreeHeap());
 #endif
+      } else if (event == ARDUINO_EVENT_WIFI_AP_STAIPASSIGNED) {
+        // 2026-12-25: proof that the phone actually got an IP from the AP's
+        // DHCP server (the missing step in the "unable to connect" case).
+        Serial.printf("[DHCPS] client got IP " IPSTR " heap=%u\n",
+                      IP2STR(&info.wifi_ap_staipassigned.ip),
+                      (unsigned)ESP.getFreeHeap());
       }
     });
   }
@@ -1726,27 +1726,6 @@ void WebServerComm::init() {
     char body[64];
     snprintf(body, sizeof(body), "OK free=%u mode=2WD1M\n", (unsigned)ESP.getFreeHeap());
     server.send(200, "text/plain", body);
-  });
-
-  // Captive-portal helpers: answer the connectivity probes Android/iOS/Windows
-  // send when they join an open AP. Returning 204 (or the expected body) makes
-  // the OS believe the network has internet, so it KEEPS the connection to
-  // BalanceBot_WiFi instead of auto-dropping it for mobile data.
-  server.on("/generate_204", [this]() {
-    armHttpGuard();
-    server.send(204, "text/plain", "");
-  });
-  server.on("/gen_204", [this]() {
-    armHttpGuard();
-    server.send(204, "text/plain", "");
-  });
-  server.on("/hotspot-detect.html", [this]() {
-    armHttpGuard();
-    server.send(200, "text/html", "<html><body>Success</body></html>");
-  });
-  server.on("/connecttest.txt", [this]() {
-    armHttpGuard();
-    server.send(200, "text/plain", "Microsoft Connect Test");
   });
 
   setupWebSocket();
@@ -1795,7 +1774,7 @@ void WebServerComm::beginAlwaysOn() {
   // mode(WIFI_AP_STA) until the arduino_events task delivers STA_START (fixed at
   // the allow-list in staBusy()) — and forcing the claim true then marked that
   // skipped bring-up as done, so the retry never ran and the car sat with NO own
-  // hotspot for the WHOLE uptime: no phone could join BalanceBot_WiFi, and /status
+  // hotspot for the WHOLE uptime: no phone could join 2WD1MCar_WiFi, and /status
   // `ap` stayed empty so the app's discovery sweep could not find it either —
   // "no connection on any method". With the claim left honest, handle() retries
   // the bring-up and the hotspot comes up by itself. `startedAsAP` is owned by
@@ -1890,10 +1869,6 @@ void WebServerComm::rejoinNetwork() {
   // closes it when the join lands, it runs out, or Wi-Fi is turned off).
   switchStartMs_ = hasStoredWifi_ ? millis() : 0;
   pendingRejoin_ = hasStoredWifi_;
-  // 2026-12-22: an EXPLICIT rejoin request is what makes a router the active
-  // target. Only this flag lets a later link drop / Bluetooth session put the
-  // car back on that router (see routerWanted()).
-  routerWanted_ = hasStoredWifi_;
   staRetryCount_ = 0;
   staGiveUpLogged_ = false;
   staRetryDeferLogged_ = false;
@@ -2008,29 +1983,8 @@ bool WebServerComm::staJoinInProgress() const {
   // connect, then rejoin, then repeat - the brief-connect-then-blink loop.
   // The owed rejoin still runs when the radio returns (radioOnAfterBt).
   if (radioDown_) return false;
-  // Owner 2026-12-22: pendingRejoin_ alone is an OWED retry, not a join that
-  // is running. Counting it here kept wifiLive true after a BT session on the
-  // own hotspot, so the car parked Bluetooth forever ("Bluetooth connect
-  // timed out"). Only a real step-machine state is a join in progress.
-  return connectingPending_ || retryBeginPending_ ||
+  return connectingPending_ || retryBeginPending_ || pendingRejoin_ ||
          rejoinStep_ != REJOIN_STEP_IDLE || giveUpStep_ != GIVEUP_IDLE;
-}
-
-// Owner 2026-12-22: forget every owed/queued join. Called when the active
-// network is set back to the car's own hotspot (ROUTERS;USE own AP / DEL of
-// the active router / CLEAR): nothing is owed to any router any more, so the
-// step machines and the retry budget must not linger and look like a live
-// Wi-Fi join to the link arbiter.
-void WebServerComm::resetJoinState() {
-  pendingRejoin_ = false;
-  routerWanted_ = false;
-  connectingPending_ = false;
-  retryBeginPending_ = false;
-  rejoinStep_ = REJOIN_STEP_IDLE;
-  giveUpStep_ = GIVEUP_IDLE;
-  staRetryCount_ = 0;
-  staGiveUpLogged_ = false;
-  staRetryDeferLogged_ = false;
 }
 
 bool WebServerComm::bootJoinBusy() const {
@@ -2108,7 +2062,6 @@ void WebServerComm::abandonSwitchOnLowHeap() {
   connectingPending_ = false;
   retryBeginPending_ = false;
   pendingRejoin_ = false;
-  routerWanted_ = hasStoredWifi_ && (WiFi.status() == WL_CONNECTED);
   // HONEST: the radio was never touched, so the car is exactly where it was —
   // on the router if the STA still reports connected, on its own hotspot
   // otherwise. Reusing rejoinNetwork()'s optimistic "startedAsAP = true" here
@@ -2152,8 +2105,6 @@ void WebServerComm::giveUpStepMachine() {
       noteRadioStep("giveup/softAP");
       apRunning_ = false;
       startOwnAP();
-      pendingRejoin_ = false;
-      routerWanted_ = false;
       // U-105: no parked flag to clear — parking was removed with the
       // power-save switch; the beacon is simply back up.
       giveUpStep_ = GIVEUP_IDLE;
@@ -2350,7 +2301,7 @@ void WebServerComm::advanceRejoinStep() {
         // that one, but switches to other router fine"*): "back to my own
         // hotspot" used to stop HERE — rejoinNetwork() armed nothing
         // (pendingRejoin_ keys on hasStoredWifi_, which T-66 had just
-        // cleared), so the car ANSWERED `ROUTERS;USED;BalanceBot_WiFi` and then
+        // cleared), so the car ANSWERED `ROUTERS;USED;2WD1MCar_WiFi` and then
         // simply stayed associated to the router. There is no target to
         // begin(), but there IS an association to LEAVE: hand off to the
         // existing one-call-per-pass teardown (disconnect → mode(WIFI_AP) →
@@ -2434,11 +2385,6 @@ void WebServerComm::armBootAutoJoin() {
     FW_LOG_VERBOSE("[WIFICFG] boot auto-join disabled - staying on own hotspot\n");
     return;
   }
-  // 2026-12-23 (owner): the car must return to the remembered router at boot
-  // even when Bluetooth is enabled - free means both methods offered, one
-  // method at a time while connected. The boot join runs with Bluetooth HELD
-  // (setup and loop hold classic BT until bootJoinBusy() resolves), so the
-  // join has the ~100 kB the BT stack would otherwise take.
   // Fallback: if no last-SWITCHED router is recorded but a last-GOOD router
   // is (the car connected to one previously), adopt it so the car still
   // returns to that network on restart instead of dead-ending on its own AP.
@@ -2550,6 +2496,8 @@ void WebServerComm::stop() {
   FW_LOG_VERBOSE("Free heap after stop: %d\n", static_cast<int>(ESP.getFreeHeap()));
 }
 
+bool WebServerComm::isRunning() const { return serverRunning; }
+
 // v1.0.1: differentiated link truth for the OLED.
 bool WebServerComm::hasWsClients() { return ws.connectedClients() > 0; }
 
@@ -2635,12 +2583,11 @@ void WebServerComm::radioOffForBt() {
   retryBeginPending_ = false;
   bootScanArmed_ = false;
   bootScanKicked_ = false;
-  pendingRejoin_ = routerWanted_ && hasStoredWifi_ && !staGiveUpLogged_ &&
+  pendingRejoin_ = hasStoredWifi_ && !staGiveUpLogged_ &&
                    staRetryCount_ < staRetryCap_;
   suspendAP();
   WiFi.disconnect(true);
   WiFi.mode(WIFI_OFF);
-  delay(200);  // let the Wi-Fi driver fully stop before re-init (avoids netstack cb reg 12308)
   radioDown_ = true;
   Serial.printf("[LINK] Wi-Fi radio OFF - Bluetooth owns the link (free=%u)\n",
                 static_cast<unsigned>(ESP.getFreeHeap()));
@@ -2650,45 +2597,27 @@ void WebServerComm::radioOnAfterBt() {
   if (!radioDown_) return;
   radioDown_ = false;
   if (!wifiEnabled_) return;
-  // One driver bring-up only: mode() + startOwnAP() once, then reopen the
-  // HTTP/WS servers directly. Calling resumeAP() here used to run mode() and
-  // startOwnAP() a SECOND time, collapsing heap and freezing/restarting the car.
-  delay(100);  // ensure the previous WIFI_OFF has settled (avoids netstack cb reg 12308)
+  // 2026-12-25 (different approach): use the reference 2WD1M path UNCHANGED.
+  // The bot carried extra local edits here (delays, setSleep, a hand-rolled
+  // server reopen, and dropping the bare WiFi.begin()). Those were never
+  // device-proven; the 2WD1M/4WD4M cars run exactly the lines below and switch
+  // BT -> own hotspot reliably. Keep the reference, trace only.
   WiFi.mode(WIFI_AP_STA);
   startOwnAP();
-  apSuspended_ = false;
-  lastApRetryMs_ = millis() - AP_RETRY_INTERVAL_MS;
-  if (!serverRunning) {
-    server.begin();
-    serverRunning = true;
-    ws.begin();
-  }
   // The router lease was dropped with the radio. Restart the owed rejoin run
   // from a clean backoff through the normal step machine (it ends in
   // WiFi.begin(storedSsid_, storedPass_)), never a bare WiFi.begin(): the
   // driver credentials are gone with the mode drop, so a bare begin joined
   // nothing and left pendingRejoin_ set for good. With nothing owed this is
   // the old plain return to the own hotspot.
-  // Deferred-rejoin (owner 2026-12-22): on a Wi-Fi drop the caller may ask us
-  // NOT to start the router rejoin in this pass, so Bluetooth can come up and
-  // the user can connect before the car gets busy again. The owed rejoin is
-  // then started later from the .ino once Bluetooth has had its chance.
-  if (rejoinSuppressed_) {
-    pendingRejoin_ = false;
-  }
-  if (pendingRejoin_ && routerWanted_ && hasStoredWifi_) {
+  if (pendingRejoin_ && hasStoredWifi_) {
     lastWifiRetryMs_ = millis();
     rejoinNetwork();
   } else {
-    // Nothing owed: the car stays on its own hotspot. Clear the owed-rejoin
-    // flag (owner 2026-12-22: own-hotspot <-> Bluetooth switch): a stale
-    // pendingRejoin_ made staJoinInProgress() report a join that was never
-    // running, so arbitration parked Bluetooth for good after a
-    // BT -> own-hotspot return.
-    pendingRejoin_ = false;
     startedAsAP = true;
     WiFi.begin();
   }
+  resumeAP();
   Serial.printf("[LINK] Wi-Fi radio ON - both methods offered (free=%u)\n",
                 static_cast<unsigned>(ESP.getFreeHeap()));
 }
@@ -2828,7 +2757,6 @@ void WebServerComm::handle() {
   // detector is untouched, so the car now always serves. The one radio at a
   // time rule (see radioOffForBt) is what buys the heap back.
 
-  crashRtcMark("http-client");
   if (serverRunning) server.handleClient();
   // U-95 Phase 1b: a fresh window for the one call here nobody can tune.
   // ws.loop() can sit inside a partial-frame read for up to
@@ -2839,7 +2767,6 @@ void WebServerComm::handle() {
   // here, the read gets the full LOOP_TASK_WDT_TIMEOUT_MS (10000 ms) to
   // finish, with 5000 ms to spare. The gate rule is `ws-loop-feed`.
   esp_task_wdt_reset();
-  crashRtcMark("ws-loop");
   ws.loop();
 
   // U-86: park the setup beacon once the car is genuinely reachable on a
@@ -2897,7 +2824,6 @@ void WebServerComm::handle() {
     if (WiFi.status() == WL_CONNECTED) {
       connectingPending_ = false;
       pendingRejoin_ = false;
-      routerWanted_ = hasStoredWifi_;
       startedAsAP = false;
       rejoinFromRouter_ = false;
       staRetryCount_ = 0;
@@ -3044,11 +2970,6 @@ void WebServerComm::handle() {
       staGiveUpLogged_ = true;
       startedAsAP = true;
       rejoinFromRouter_ = false;
-      // 2026-12-22: the car settled on its own hotspot. It is no longer wanted
-      // on the router, so a later Bluetooth session or link drop must not send
-      // it hopping back to that router by itself.
-      pendingRejoin_ = false;
-      routerWanted_ = false;
       giveUpStep_ = GIVEUP_DISCONNECT;
       updateExtraInfo();
       // R-16/pronto: immediate STATE so the remote + app drop the stale SSID
@@ -3067,7 +2988,6 @@ void WebServerComm::handle() {
   // never appear on a router the car actually joined, which is the one case it
   // exists for. Retried on an interval, and only once the STA has settled, so it
   // can never be the thing that blocks loop().
-  crashRtcMark("mdns");
   {
     const unsigned long nowMs = millis();
     if (mdnsPending_ && !staBusy() &&
@@ -3128,7 +3048,6 @@ void WebServerComm::handle() {
         lastApRetryMs_ = apNow;  // do not spin: re-check after a full interval
       } else {
         lastApRetryMs_ = apNow;
-        crashRtcMark("ap-retry");
         startOwnAP();
       }
     }
@@ -3152,7 +3071,6 @@ void WebServerComm::handle() {
   // up to a full second stale after a network changed. Now the extra row polls
   // twice a second while the broadcast stays at 1 Hz. Gate rule:
   // `extra-status-decoupled`.
-  crashRtcMark("extra");
   static unsigned long lastExtraMs = 0;
   const unsigned long EXTRA_INTERVAL = 500;
   unsigned long now = millis();
@@ -3167,7 +3085,6 @@ void WebServerComm::handle() {
     lastStatusMs = now;
     // U-112: the heap floor lives INSIDE broadcastStatus() (time-boxed defer),
     // so this tick and the REQ_STATE/REQ_NETW paths share ONE policy.
-    crashRtcMark("status");
     broadcastStatus();
     FW_LOG_VERBOSE("Free heap: %d\n", static_cast<int>(ESP.getFreeHeap()));
   }
@@ -3250,7 +3167,7 @@ int WebServerComm::peek() {
 // threw it away. It is the reason the owner's report was "the new home router
 // is not there".
 //
-// `comm_` IS this object (`Genum_BALANCE_BOT.ino:190` -> `setComm(&webServerComm)`),
+// `comm_` IS this object (`Genum_2WD1M_CAR.ino:190` -> `setComm(&webServerComm)`),
 // and every text line ModeManager produces goes through here:
 //   ModeManager.cpp:535  STATE;...;REPLY=<the router/wifi answer>
 //   ModeManager.cpp:545  CAPS;...        (the availability map)
@@ -3367,10 +3284,10 @@ void WebServerComm::currentIp(char* buf, size_t bufLen) {
 // the router with no configuration - and, importantly, the advertisement
 // re-publishes itself every time the car changes network, so it is never stale.
 //
-// The hostname is deliberately NOT the AP name: `BalanceBot_WiFi` contains an
-// underscore, which is not legal in a strict mDNS hostname. `balance-bot` is the
+// The hostname is deliberately NOT the AP name: `2WD1MCar_WiFi` contains an
+// underscore, which is not legal in a strict mDNS hostname. `genum-car` is the
 // documented name (the `mdns` transport placeholder in the app already expects
-// `balance-bot.local`).
+// `genum-car.local`).
 void WebServerComm::startMdns() {
   // U-76: `MDNS.begin()` sets the netif hostname, so it is a DRIVER CONFIG SET and
   // ESP-IDF refuses it while the STA is connecting - which is exactly what the
@@ -4092,7 +4009,7 @@ void WebServerComm::buildStatusJson(char* buf, size_t bufLen) {
   if (modeManager) modeManager->buildCapsMap(caps, sizeof(caps));
   // v1.4.0 provisioning truth: configured SSID (never the password) and the
   // AP broadcast id — the app deck shows both. T-64: when nothing is stored,
-  // the car's OWN network (BalanceBot_WiFi) IS the network — the compile-time
+  // the car's OWN network (2WD1MCar_WiFi) IS the network — the compile-time
   // secrets.h fallback is never joined nor named.
   // T66 (round-9) · U-114: the telemetry-parameter surface, surfaced on /status
   // as `tele_params`. `frequency` is the update cadence (Hz) and the shaping
@@ -4307,3 +4224,31 @@ bool WebServerComm::apStationPresent() {
   return g_apStationSeen;
 }
 
+void WebServerComm::parkServingForBt() {
+  if (servingParked_) return;
+  servingParked_ = true;
+  servingParkedAtMs_ = millis();
+  if (serverRunning) {
+    server.stop();
+    serverRunning = false;
+  }
+  ws.close();
+  ws.disconnect();
+  stopMdns();
+  Serial.printf("[LINK] BT live - HTTP/WS/mDNS parked, beacon kept (free=%u)\n", static_cast<unsigned>(ESP.getFreeHeap()));
+}
+
+void WebServerComm::restoreServingAfterBt() {
+  if (!servingParked_) return;
+  servingParked_ = false;
+  servingParkedAtMs_ = 0;
+  if (!wifiEnabled_ || apSuspended_) return;
+  lastApRetryMs_ = millis() - AP_RETRY_INTERVAL_MS;
+  if (!serverRunning) {
+    server.begin();
+    serverRunning = true;
+    ws.begin();
+  }
+  if (!mdnsRunning_ && !mdnsPending_) startMdns();
+  Serial.printf("[LINK] serving restored - page/WS back up (free=%u)\n", static_cast<unsigned>(ESP.getFreeHeap()));
+}

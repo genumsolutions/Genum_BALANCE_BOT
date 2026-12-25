@@ -22,9 +22,6 @@ static const uint8_t SERVO_PWM_RESOLUTION = 16; // high resolution → smooth pu
 #endif
 
 bool SteeringServo::begin() {
-  if constexpr (SERVO_PIN < 0) {
-    return false;  // Balance Bot hardware has no steering servo
-  }
   if (attached_) {
     center();          // re-assert center on a second call
     return true;

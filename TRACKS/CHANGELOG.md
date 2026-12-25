@@ -1,26 +1,8 @@
-# CHANGELOG - Genum_2WD1M_CAR_NEW
+# CHANGELOG - Genum_2WD1M_CAR
 
 
 
 Per-release firmware notes, newest first.
-
-## 1.0.13 (2026-12-23) - boot router auto-join runs with Bluetooth enabled
-
-- `armBootAutoJoin()` no longer returns early when `btEnabled_`; the boot join runs while
-  classic BT is held by `bootJoinBusy()` (setup + loop), then BT starts after the join resolves.
-- FW_VERSION 1.0.12 -> 1.0.13. Contract 0 failures, compile exit 0.
-- NOT flashed yet (no USB port at session end); not device-verified.
-
-## 1.0.12 (2026-12-23) - Bluetooth re-advertises immediately on any link drop
-
-- LINK;DROP handler: re-advertise BT after ANY explicit drop (`droppingBt || droppingWifi`),
-  not only a BT drop. Retry cadence 2000 -> 500 ms.
-- `arbitrateLinkOwnership()`: clear `btParked` immediately when Wi-Fi drops.
-- `LINK_OWNER_HOLD_MS` 250 -> 2000 ms; 200 ms/100 ms pauses around Wi-Fi stop/start
-  (removes ESP-IDF netstack 12308 re-init error).
-- Flashed app-only at 0x10000 on COM5, hash verified; boot `FW_VERSION=1.0.12`.
-- Device test: repeated BT and own-hotspot reconnect cycles worked; first BT connect after
-  a Wi-Fi drop still failed with "already attempting" on the old phone JS bundle.
 
 ## 4.0.4 (2026-12-18) - instant drive by default
 
@@ -67,7 +49,7 @@ Per-release firmware notes, newest first.
   one), so a steering update does not wait behind a throttle line.
 - **Version:** `FW_VERSION` 4.0.0 -> 4.0.1.
 - **Checks:** firmware contract 0 failures, webpage JS PASS, build exit 0,
-  image `.build/Genum_2WD1M_CAR_NEW.ino.bin` (1,851,200 B).
+  image `.build/Genum_2WD1M_CAR.ino.bin` (1,851,200 B).
 - **Not yet done:** flash 4.0.1 and device test.
 
 ## 3.0.26 (2026-12-16, REVERTED 2026-12-16) - control fixes re-applied on the 3.0.23 working base

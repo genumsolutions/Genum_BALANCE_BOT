@@ -4,11 +4,11 @@ set -e
 cd "$(dirname "$0")"
 PORT="${1:-COM4}"
 BAUD=115200
-BIN=".build/Genum_BALANCE_BOT.ino.bin"
+BIN="build_out_2000/Genum_BALANCE_BOT.ino.bin"
 ESPTOOL="D:/DevCache/Arduino15/packages/esp32/tools/esptool_py/5.3.1/esptool.exe"
 # Balance Bot hardware = old self-balance car. Confirm the real MAC once and put
 # it here, so a wrong-port flash cannot hit another fleet car.
-EXPECTED_MAC="${EXPECTED_MAC:-}"
+EXPECTED_MAC="${EXPECTED_MAC:-3c:e9:0e:41:d8:fc}"
 
 echo "=== 1. Confirm the board on $PORT ==="
 "$ESPTOOL" --port "$PORT" --baud "$BAUD" flash-id | grep -E "MAC|Chip type"

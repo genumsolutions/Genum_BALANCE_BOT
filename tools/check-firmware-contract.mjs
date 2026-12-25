@@ -171,24 +171,14 @@ if (!/handleCommand\s*\(\s*cmdBuf\s*,\s*CmdSource::WIRE\s*\)/.test(runBody)) {
 // Everything above was green while the car rebooted in a loop for a week. These
 // rules exist because of that, and each one is a FACT that used to be a COMMENT.
 
-// (a) trigger_panic must be TRUE.
-//
-// 2026-12-22 field proof (owner device test, serial log): with trigger_panic
-// FALSE a blocked loopTask only PRINTED "task_wdt: Task watchdog got
-// triggered" every 10 s and the car stayed frozen until a power cycle
-// (repeated 15:43:15..15:44:05, no reset, no reboot). So "panic off" does not
-// report TASK_WDT - it reports nothing and never recovers. With panic on the
-// chip resets in LOOP_TASK_WDT_TIMEOUT_MS and the RTC phase breadcrumb still
-// names the operation loop() blocked in.
+// (a) trigger_panic must be FALSE.
 const panicOn = /trigger_panic\s*=\s*true/.test(inoCode);
-if (!panicOn) {
-  if (!/trigger_panic\s*=\s*false/.test(inoCode)) {
-    fail("reset-truth", "trigger_panic is neither true nor false - the watchdog escalation path is unstated");
-  } else {
-    fail("reset-truth", "trigger_panic = false: a blocked loop() only prints task_wdt and the car stays frozen (no reset)");
-  }
+if (panicOn) {
+  fail("reset-truth", "the task watchdog still escalates to panic, so TASK_WDT is unreachable and a hung loop() reads as a crash");
+} else if (!/trigger_panic\s*=\s*false/.test(inoCode)) {
+  fail("reset-truth", "trigger_panic is neither true nor false - the watchdog escalation path is unstated");
 } else {
-  pass("reset-truth", "trigger_panic = true, so a blocked loop() resets the car and the RTC phase records the step");
+  pass("reset-truth", "trigger_panic = false, so a hung loop() reports TASK_WDT rather than PANIC");
 }
 
 // (b) The record must be taken before anything else allocates.

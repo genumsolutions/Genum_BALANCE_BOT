@@ -1,5 +1,5 @@
 // =====================================================================
-// Genum_BALANCE_BOT — multimode 2WD1M car firmware (ESP32 + L298N + servo)
+// Genum_2WD1M_CAR — multimode 2WD1M car firmware (ESP32 + L298N + servo)
 // File: CrashLog.cpp — persisted record of why the car last rebooted
 // Property of GENUM SOLUTIONS PVT. LTD.
 // =====================================================================

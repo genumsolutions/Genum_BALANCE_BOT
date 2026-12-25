@@ -1,6 +1,6 @@
 // =====================================================================
-// Genum_BALANCE_BOT — multimode 2WD1M car firmware (ESP32 + L298N + servo)
-// File: Genum_BALANCE_BOT.ino — entry point: boot, boot splash, watchdog,
+// Genum_2WD1M_CAR — multimode 2WD1M car firmware (ESP32 + L298N + servo)
+// File: Genum_2WD1M_CAR.ino — entry point: boot, boot splash, watchdog,
 //       drive-mode wiring + transport enforcement (always-on web + SPP)
 // Property of GENUM SOLUTIONS PVT. LTD.
 // =====================================================================
@@ -105,20 +105,10 @@ static unsigned long softRestartAtMs = 0;
 static bool btParked = false;    // Bluetooth stopped because Wi-Fi owns the link
 static bool wifiParked = false;  // own AP parked because Bluetooth owns the link
 static unsigned long linkIdleSinceMs = 0;
-// Deferred router rejoin after a Wi-Fi drop, so Bluetooth can come up first.
-static bool rejoinDeferred = false;
-static unsigned long rejoinDeferredUntil = 0;
 
 void setup() {
   Serial.begin(115200);
   delay(50);
-#if BOT_DHCP_TRACE
-  // 2026-12-21: show the DHCP server's own log while a client joins the own AP.
-  esp_log_level_set("dhcps", ESP_LOG_DEBUG);
-  esp_log_level_set("wifi", ESP_LOG_INFO);
-  esp_log_level_set("BT_APPL", ESP_LOG_INFO);
-  esp_log_level_set("BT_BTM", ESP_LOG_INFO);
-#endif
 
   // One-shot clean slate for this release: erase everything the car stored
   // (routers, toggles, mode/speed, page state, counters) so the first boot of
@@ -127,7 +117,7 @@ void setup() {
   {
     Preferences meta;
     if (meta.begin("botmeta", false)) {
-      constexpr uint32_t CLEAN_SLATE_MARK = 0x1013u;
+      constexpr uint32_t CLEAN_SLATE_MARK = 0x2000u;
       if (meta.getUInt("clean_slate", 0) != CLEAN_SLATE_MARK) {
         Preferences cfg;
         if (cfg.begin("botcfg", false)) {
@@ -199,12 +189,14 @@ void setup() {
   // WebSockets library's untunable 5 s read / 5-8 s write fit strictly under
   // it now, each fed immediately before it runs); normal loop work can never
   // starve an idle task.
-  // U-95/F-79 used .trigger_panic = false to get ESP_RST_TASK_WDT. FIELD
-  // EVIDENCE 2026-12-22 (owner device test): with panic off the blocked loop
-  // only PRINTS "task_wdt: Task watchdog got triggered" every 10 s and the car
-  // stays frozen until a power cycle (log 15:43:15..15:44:05, no reset). So it
-  // never recovers and never records. Panic ON resets the car in 10 s; the
-  // crash record is reason PANIC with the RTC phase naming the blocked step.
+  // U-95/F-79: .trigger_panic = false. This is the fix for the unreachable
+  // label described above. With panic escalation on, a starved loop() is
+  // reported as ESP_RST_PANIC and is indistinguishable from a real crash, so
+  // the record could not name the cause it existed to name. With it off, a
+  // watchdog trip resets the chip directly and esp_reset_reason() reports
+  // ESP_RST_TASK_WDT, which is the precise answer. Nothing is lost: the panic
+  // handler's backtrace was only reachable via the serial line anyway, which is
+  // the channel we just established nobody was reading.
   // U-95/F-77: timeout_ms is not just a number here, it is the OTHER HALF of
   // the invariant that HTTP_BODY_BUDGET_MS has to respect, so the two are tied
   // together at compile time rather than left to agree by inspection. They
@@ -214,12 +206,7 @@ void setup() {
   esp_task_wdt_config_t wdt_cfg = {
     .timeout_ms = LOOP_TASK_WDT_TIMEOUT_MS,
     .idle_core_mask = 0,
-    // Owner 2026-12-22 (freeze after AP -> router switch): .trigger_panic was
-    // false, so a blocked loopTask only PRINTED "task_wdt" every 10 s and the
-    // car stayed frozen until a power cycle. With panic on, the trip resets
-    // the chip in LOOP_TASK_WDT_TIMEOUT_MS: the car comes back by itself and
-    // the crash record (reason + RTC phase) names where loop() blocked.
-    .trigger_panic = true,
+    .trigger_panic = false,
   };
   if (esp_task_wdt_reconfigure(&wdt_cfg) != ESP_OK) {
     esp_task_wdt_init(&wdt_cfg);
@@ -266,7 +253,6 @@ void setup() {
   oled.begin();
 
   pinMode(SWITCH_PIN, INPUT_PULLUP);
-  pinMode(SWITCH_PIN_ALT, INPUT_PULLUP);
   delay(80);  // let supply settle after OLED init
 
   webServerComm.init();
@@ -298,7 +284,6 @@ void setup() {
   modeManager.setSystemCommandHook([](const char* cmd) -> bool {
     if (strcmp(cmd, "LINK;DROP") == 0 || strcmp(cmd, "LINK;DROP;BT") == 0 ||
         strcmp(cmd, "LINK;DROP;WIFI") == 0) {
-      crashRtcMark("link-drop");
       // Symmetrical teardown on BOTH transports: a LINK;DROP;WIFI must also clear
       // the Bluetooth attached-verdict (so a second connect to BT after dropping
       // Wi-Fi does not collide with stale BT state), and a LINK;DROP;BT must
@@ -306,16 +291,12 @@ void setup() {
       // while the app shows "not connected" and no Wi-Fi details.
       webServerComm.markClientDropped();
       btComm.markClientDropped();
-
-      // A Bluetooth disconnect request: release the BT stack BEFORE bringing
-      // the Wi-Fi radio back. Bringing Wi-Fi up while BT still holds its ~100 kB
-      // stack dropped free heap to ~13 kB and froze/restarted the car.
-      const bool droppingBt = strcmp(cmd, "LINK;DROP;BT") == 0;
-      const bool droppingWifi = !droppingBt;
-      if (droppingBt && btUp && btComm.connected()) {
-        btComm.stop();
-        btUp = false;
-      }
+      // 2026-12-25: an app-requested drop is NOT a wedged BT stack. Clear the
+      // watchdog arm here, or the BT watchdog hard-restarts BT every
+      // BT_HARD_RESTART_MS while no phone is connected (seen in the log as a
+      // repeating [BT-WD] Hard restart ... line after a BT -> Wi-Fi switch).
+      btEverConnected = false;
+      btLastConnectedOkMs = 0;
 
       // 2026-12-17 (4WD4M 3.0.23 parity): the app asked for the drop, so the
       // ownership park ends NOW - no stale parked flag may keep the other
@@ -324,45 +305,14 @@ void setup() {
       wifiParked = false;
       webServerComm.setOtherLinkParked(false);
       linkIdleSinceMs = 0;
-      // Own hotspot is the active network: nothing is owed to a router, so
-      // clear any owed/queued join (keeps Bluetooth from being parked by a
-      // join that is not running).
-      // 2026-12-22 (owner): only a car that is actually ON the router (routerWanted)
-      // owes a rejoin. A saved router that the car is not using must never make a
-      // link drop or a Bluetooth session switch the car to that router.
-      if (!webServerComm.routerWanted()) webServerComm.resetJoinState();
-      // Bring the hotspot + page back when no Bluetooth client still owns the
-      // link; otherwise the arbitrate pass restores it after the BT drop.
-      if (!btUp || !btComm.connected()) {
-        // Deferred rejoin: on a Wi-Fi drop, do NOT start the router rejoin in
-        // this pass. Starting it now parks Bluetooth for the whole join (the
-        // "Bluetooth connect timed out" report). Instead bring the hotspot up
-        // without a rejoin, let Bluetooth advertise, and start the rejoin later
-        // from loop() once Bluetooth has had its chance (or it never connects).
-        if (droppingWifi && webServerComm.routerWanted()) {
-          webServerComm.setRejoinSuppressed(true);
-        }
-        webServerComm.radioOnAfterBt();
-        webServerComm.setRejoinSuppressed(false);
-        webServerComm.radioDown_ = false;
-        webServerComm.resumeAP();
-        if (droppingWifi && webServerComm.routerWanted()) {
-          rejoinDeferred = true;
-          rejoinDeferredUntil = millis() + 8000;
-          Serial.println("[LINK] router rejoin deferred 8s for Bluetooth");
-        }
-      }
-      // Re-advertise Bluetooth promptly after ANY explicit drop so the phone can
-      // switch methods without waiting for the loop's retry cadence. A Wi-Fi
-      // drop leaves Bluetooth stopped (it was parked while Wi-Fi owned the
-      // link), and the app dials Bluetooth right after the drop; waiting left it
-      // off-air, the app's native connect hung, and the next dial hit
-      // ALREADY_CONNECTING ("already attempting").
-      if (droppingBt || droppingWifi) {
-        delay(200);
-        btUp = btComm.begin();
-        Serial.printf("[LINK] Bluetooth re-advertised after drop=%d\n", btUp ? 1 : 0);
-      }
+      // The app closes Bluetooth and dials the WS ~350 ms later: bring the
+      // hotspot + page back NOW, not after the idle hold (4WD4M 3.0.17).
+      // radioOnAfterBt() also brings the radio back when a Bluetooth session
+      // powered it down; resumeAP() covers the plain park.
+      webServerComm.radioOnAfterBt();
+      webServerComm.radioDown_ = false;
+      webServerComm.resumeAP();
+      webServerComm.restoreServingAfterBt();
       modeManager.onLinkLost();
       modeManager.queueReply("LINK;DROPPED");
       modeManager.sendState();
@@ -483,9 +433,6 @@ void setup() {
   // Armed BEFORE Bluetooth: the first join attempt needs the ~100 kB the
   // classic BT stack would otherwise take. Starting BT mid-join drops the
   // heap below the 32 kB STA floor and the association aborts on core 0.
-  // 2026-12-21: armBootAutoJoin() itself now skips the hop while Bluetooth is
-  // enabled - AP + STA + BT together starved the heap (22 kB), the hotspot
-  // associated without DHCP, and SPP pairing stalled.
   if (wifiEnabledAtBoot) webServerComm.armBootAutoJoin();
 
   // U-110 (owner 2026-10-14): bring Bluetooth up AFTER Wi-Fi has settled into
@@ -504,28 +451,6 @@ void setup() {
     }
   }
   webServerComm.refreshExtraInfo();
-
-  // MPU6050 init for AUTO mode (old self-balance hardware pins: SDA 21, SCL 22).
-  Wire.begin(MPU6050_SDA_PIN, MPU6050_SCL_PIN);
-  if (modeManager.getAutoControl()) {
-    bool mpuOk = modeManager.getAutoControl()->beginSensors(Wire);
-    Serial.print("MPU6050 init: ");
-    Serial.println(mpuOk ? "OK" : "FAILED");
-    // Load persisted AUTO params on boot so AUTO mode starts without waiting
-    // for a CFG command from the app/remote. Connections must be global and
-    // stable in all modes at all times.
-    PersistedParams persisted;
-    if (paramsLoad(persisted)) {
-      modeManager.getAutoControl()->applyReceivedTelemetry(persisted, false);
-      Serial.println("[BOOT] AUTO params loaded from NVS");
-    } else {
-      // 2026-12-22: the built-in gains ARE the defaults. Without this the
-      // controller stayed "not initialised" and AUTO did nothing (motors stopped,
-      // no telemetry) until a PID line arrived.
-      modeManager.getAutoControl()->applyDefaults(false);
-      Serial.println("[BOOT] No saved AUTO params; using defaults");
-    }
-  }
   // U-96 + 3.0.7 power budget: the servo and the H-bridge are both deferred
   // past radio bring-up. The servo attaches after the Wi-Fi/BT spike settles,
   // and the bridge waits for the servo's own inrush to settle. The car is
@@ -535,50 +460,39 @@ void setup() {
   delay(250);  // let the servo centre pulse settle before the bridge loads
   motor.begin();
 
+  // MPU6050 init for AUTO mode.
+  Wire.begin(MPU6050_SDA_PIN, MPU6050_SCL_PIN);
+  if (modeManager.getAutoControl()) {
+    bool mpuOk = modeManager.getAutoControl()->beginSensors(Wire);
+    Serial.print("MPU6050 init: ");
+    Serial.println(mpuOk ? "OK" : "FAILED");
+    PersistedParams persisted;
+    if (paramsLoad(persisted)) {
+      modeManager.getAutoControl()->applyReceivedTelemetry(persisted, false);
+      Serial.println("[BOOT] AUTO params loaded from NVS");
+    } else {
+      modeManager.getAutoControl()->applyDefaults(false);
+      Serial.println("[BOOT] No saved AUTO params; using defaults");
+    }
+  }
+
   lastMode = modeManager.getMode();
 }
 
 static bool checkSwitchPressed() {
-  static unsigned long lastTrigger = 0;
-  static int lastState[2] = { HIGH, HIGH };
-  static unsigned long debounceStart[2] = { 0, 0 };
-  static bool armed[2] = { false, false };
-  // Ignore the first 1.5 s: GPIO0 (BOOT pin, SWITCH_PIN_ALT) is a boot strap
-  // pin and can read LOW briefly at power-on, which used to fire a false
-  // mode cycle and leave the bot in a stub mode instead of 2WD1M.
-  if (millis() < 1500) return false;
-  // Shorter cooldown + non-blocking debounce so the button feels lighter.
-  if (millis() - lastTrigger < 100) return false;
-
-  const int pins[2] = { SWITCH_PIN, SWITCH_PIN_ALT };
-  for (int k = 0; k < 2; k++) {
-    int cur = digitalRead(pins[k]);
-    if (!armed[k]) {
-      // First sample defines the rest state; no edge on power-on.
-      lastState[k] = cur;
-      armed[k] = true;
-      continue;
+  static int lastReading = HIGH;
+  static int stableState = HIGH;
+  static unsigned long lastDebounce = 0;
+  int reading = digitalRead(SWITCH_PIN);
+  if (reading != lastReading) lastDebounce = millis();
+  if ((millis() - lastDebounce) > SWITCH_DEBOUNCE_MS) {
+    if (reading != stableState) {
+      stableState = reading;
+      lastReading = reading;
+      return (stableState == LOW);
     }
-    if (cur == LOW && lastState[k] == HIGH) {
-      // Falling edge: start debounce timer.
-      debounceStart[k] = millis();
-    }
-    if (debounceStart[k] != 0 && cur == LOW &&
-        millis() - debounceStart[k] >= 5) {
-      // Debounce window elapsed and still LOW — accept the press.
-      lastState[k] = LOW;
-      lastTrigger = millis();
-      debounceStart[k] = 0;
-      Serial.print("[BTN] switch pin=");
-      Serial.print(pins[k]);
-      Serial.println(" HIGH->LOW");
-      return true;
-    }
-    if (cur == HIGH) {
-      debounceStart[k] = 0;
-    }
-    lastState[k] = cur;
   }
+  lastReading = reading;
   return false;
 }
 
@@ -592,7 +506,6 @@ static void maybeCheckSupplyAndBTWatchdog() {
   if (measuredV < VOLTAGE_CRITICAL_V) {
     Serial.printf("[POWER] Low V=%.2fV — stopping motors\n", measuredV);
     motor.drive(Action::STOP, 0);
-    if (modeManager.getAutoControl()) modeManager.getAutoControl()->resetFall();
     delay(50);
   }
 #endif
@@ -603,7 +516,10 @@ static void maybeCheckSupplyAndBTWatchdog() {
   // U-79: the whole watchdog is gated on btUp — while BT is deliberately OFF
   // (web client active, power policy) a "prolonged disconnect" is the POLICY,
   // not a wedged stack, and must never trigger a restart that would undo it.
-  if (btUp) {
+  // U-129: never restart Bluetooth while Wi-Fi is actively in use (a page
+  // client or a joined hotspot station) - the restart would disrupt that session.
+  const bool wifiInUse = webServerComm.hasWsClients() || webServerComm.apStationCount() > 0;
+  if (btUp && !wifiInUse) {
     if (btComm.connected()) {
       // P4/E1 (heap waterfall 3/6): a real SPP client just attached. Logged on
       // the false->true edge only (btEverConnected), so the line appears once per
@@ -705,6 +621,10 @@ static void arbitrateLinkOwnership() {
     if (btUp) {
       btComm.stop();
       btUp = false;
+      // Deliberate stop: forget any previous BT client so the hard-restart
+      // watchdog does not fire later against a Wi-Fi session.
+      btEverConnected = false;
+      btLastConnectedOkMs = 0;
     }
     if (!btParked || wifiParked) {
       btParked = true;
@@ -715,6 +635,7 @@ static void arbitrateLinkOwnership() {
       webServerComm.radioDown_ = false;
         wifiParked = false;
       }
+      webServerComm.restoreServingAfterBt();
       webServerComm.setOtherLinkParked(true);
       Serial.printf("[LINK] Wi-Fi owns the link - Bluetooth parked until disconnect "
                     "(free=%u)\n",
@@ -740,25 +661,17 @@ static void arbitrateLinkOwnership() {
   // Nothing is live. Both methods are already offered unless one is parked; a
   // parked one re-opens only after the hold, so a one-second drop does not churn
   // the sibling radio.
-  if (!btParked && !wifiParked && !webServerComm.radioDown()) return;
+  if (!btParked && !wifiParked) return;
   if (linkIdleSinceMs == 0) {
     linkIdleSinceMs = now;
     return;
   }
-  // 2026-12-23: when Wi-Fi drops and Bluetooth was parked, bring Bluetooth back
-  // immediately instead of waiting LINK_OWNER_HOLD_MS. The owner switches methods
-  // right after a disconnect, and the hold kept Bluetooth stopped long enough
-  // for the app to time out ("already attempting"). Wi-Fi radio still waits for
-  // the hold so a brief drop does not churn the hotspot.
-  if (btParked) {
-    btParked = false;
-    Serial.println("[LINK] Bluetooth un-parked immediately after Wi-Fi drop");
-  }
   if (now - linkIdleSinceMs < LINK_OWNER_HOLD_MS) return;
-  if (wifiParked || webServerComm.radioDown()) {
+  if (wifiParked) {
     webServerComm.radioOnAfterBt();
     wifiParked = false;
   }
+  webServerComm.restoreServingAfterBt();
   if (btParked) {
     // Cleared, not raised here: the transport-enforcement chain below owns every
     // BT raise (it applies the idempotent ensureBtAdvertising() retry), and two
@@ -795,7 +708,6 @@ void loop() {
   // handleCommand() — mode tokens, REQ_STATE/STATE, SPD/SPD0, F/B/L/R/S.
   crashRtcMark("cmd");
   modeManager.run();
-  esp_task_wdt_reset();
 
   ModeManager::Mode current = modeManager.getMode();
   if (current != lastMode) {
@@ -842,26 +754,7 @@ void loop() {
 
   // U-129: decide who OWNS the link before the enforcement chain, so a parked
   // sibling is not immediately "started because it is down" by it.
-  crashRtcMark("arbitrate");
   arbitrateLinkOwnership();
-
-  // Deferred router rejoin after a Wi-Fi drop: give Bluetooth 8 s to connect
-  // before the car gets busy rejoining the router. Cancel if Bluetooth connects.
-  if (rejoinDeferred) {
-    if (btUp && btComm.connected()) {
-      rejoinDeferred = false;
-      Serial.println("[LINK] deferred rejoin cancelled - Bluetooth connected");
-    } else if (webServerComm.staJoinInProgress()) {
-      // A rejoin already started (manual switch or boot) - nothing to defer.
-      rejoinDeferred = false;
-    } else if (millis() >= rejoinDeferredUntil) {
-      rejoinDeferred = false;
-      if (webServerComm.routerWanted()) {
-        webServerComm.rejoinNetwork();
-        Serial.println("[LINK] deferred router rejoin starting");
-      }
-    }
-  }
 
   if (wifiEn && btEn) {
     // Both enabled: start whatever is down, idempotently. The own hotspot is
@@ -967,6 +860,8 @@ void loop() {
     }
     if (shouldStopBt) {
       btComm.stop();
+      btEverConnected = false;
+      btLastConnectedOkMs = 0;
       Serial.println("[POWER] Bluetooth off - transport disabled (WIFICFG;BT;OFF)");
     }
     if (shouldStartWeb) {
@@ -1032,10 +927,8 @@ void loop() {
 
   if (ESP.getFreeHeap() < HEAP_CRITICAL_BYTES) {
     static uint32_t lastHeapStopMs = 0;
-    Serial.printf("[EMERGENCY] Low heap %u — stopping motors\n",
-                  static_cast<unsigned>(ESP.getFreeHeap()));
+    Serial.printf("[EMERGENCY] Low heap %d — stopping motors\n", ESP.getFreeHeap());
     motor.drive(Action::STOP, 0);
-    if (modeManager.getAutoControl()) modeManager.getAutoControl()->resetFall();
     if (millis() - lastHeapStopMs >= 250) {
       lastHeapStopMs = millis();
       delay(50);

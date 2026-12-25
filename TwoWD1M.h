@@ -35,6 +35,9 @@ public:
   // Clear joystick state (called when entering the mode).
   void reset();
 
+  // Current servo angle 0..180 (center 90) for the OLED steer display.
+  int getServo() const { return servo_; }
+
   // R-19 (FIN-45): steering trim (−45..+45, effective center = 90 − trim).
   void setTrim(int16_t t);
   int16_t getTrim() const { return trim_; }
@@ -46,6 +49,9 @@ public:
 
   // R-19: trip metrics since last reset — distance proxy (|speed|·s) and the
   // largest |steer deviation from 90| seen while moving.
+  uint32_t getTripAccum() const { return tripAccum_; }
+  uint32_t getTripSeconds() const { return tripSeconds_; }
+  int getMaxSteer() const { return maxSteer_; }
   void resetTrip();
 
   // Re-apply current speed/steer/trim to the servo + motors (public so

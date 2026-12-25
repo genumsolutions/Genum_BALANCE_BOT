@@ -1,7 +1,7 @@
 #pragma once
 
 // =====================================================================
-// Genum_BALANCE_BOT — multimode 2WD1M car firmware (ESP32 + L298N + servo)
+// Genum_2WD1M_CAR — multimode 2WD1M car firmware (ESP32 + L298N + servo)
 // File: BluetoothComm.h — Bluetooth SPP transport (pure transport; T-1);
 //       restart() feeds the T-7b hard-restart watchdog
 // Property of GENUM SOLUTIONS PVT. LTD.
@@ -39,6 +39,8 @@ public:
   bool send(const char* msg) override;
   void flush() override;
   bool connected() override;
+
+  unsigned long getLastActivityMs() const { return lastActivityMs; }
 
 private:
   // 2026-12-01 (owner bench: "the car shows connected but the app never sees

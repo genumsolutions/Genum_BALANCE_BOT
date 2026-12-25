@@ -62,7 +62,7 @@ large reservoir capacitor** recorded anywhere yet. This is the 306-5 suspect.
 
 | File | Role |
 |---|---|
-| `Genum_2WD1M_CAR_NEW.ino` | setup + loop, link arbitration (Wi-Fi vs BT), failsafe timer feed, crash breadcrumbs |
+| `Genum_2WD1M_CAR.ino` | setup + loop, link arbitration (Wi-Fi vs BT), failsafe timer feed, crash breadcrumbs |
 | `ModeManager.cpp/.h` | mode registry, command dispatch (`handleCommand`), failsafe, STATE/CAPS/NETW broadcast, OLED status |
 | `TwoWD1M.cpp/.h` | 2WD1M drive model: `SPD<±255>`, `SERVO<0..180>`, `S` stop+centre |
 | `L298NControl.cpp` | LEDC PWM motor driver (20 kHz, 8-bit), speed -> duty ramp |
@@ -249,7 +249,7 @@ Order matters: connections first, then control rows, then power.
 7. Power (306-5): long drive + steer (300 s) with serial monitor. Any
    `BROWNOUT` = 306-5 still open (power fix needed, not firmware).
 8. If any row fails or connections break: STOP and tell the owner. Rollback
-   image 3.0.23 is saved as `organize/builds/2wd/Genum_2WD1M_CAR_NEW.ino.bin`;
+   image 3.0.23 is saved as `organize/builds/2wd/Genum_2WD1M_CAR.ino.bin`;
    source rollback is `git revert` of the 3.0.26 commit.
 
 ---

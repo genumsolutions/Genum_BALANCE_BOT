@@ -1,5 +1,5 @@
 // =====================================================================
-// Genum_BALANCE_BOT — multimode 2WD1M car firmware (ESP32 + L298N + servo)
+// Genum_2WD1M_CAR — multimode 2WD1M car firmware (ESP32 + L298N + servo)
 // File: L298NControl.cpp — L298N H-bridge skid-steer driver (LEDC PWM 0/1)
 // Property of GENUM SOLUTIONS PVT. LTD.
 // =====================================================================
@@ -147,10 +147,6 @@ void L298NControl::drive(Action action, uint16_t speed) {
 
   // U-132: a stop is immediate and never ramped.
   if (action == Action::STOP) {
-    // 2026-12-22: a REPEATED stop is a no-op. AUTO calls drive(STOP) on every
-    // pass while it waits for gains; re-writing LEDC + the IN pins ~10k times a
-    // second is pure bus churn and can starve the loop.
-    if (applied_ == Action::STOP && !pending_ && !ramping_ && lastDuty_ == 0) return;
     stopNow();
     return;
   }
@@ -223,51 +219,6 @@ void L298NControl::drive(Action action, uint16_t speed) {
   pendingDuty_ = duty;
   targetDuty_ = duty;
   deadUntilMs_ = millis() + MOTOR_REVERSAL_DEADTIME_MS;
-}
-
-// AUTO duty mapping — copied from the old Genum_SELF_BALANCE_CAR driver:
-// base fraction + linear range, capped at MAX_SOFT_DUTY_PERCENT. The AUTO
-// balancing loop was tuned on this mapping, so it must not use the manual
-// floor-based scale.
-uint32_t L298NControl::mapAutoSpeedToDuty(uint16_t speed) const {
-  const uint32_t maxDuty = (1u << PWM_RESOLUTION) - 1u;
-  uint32_t s = speed;
-  if (s < static_cast<uint32_t>(MIN_SPEED)) s = static_cast<uint32_t>(MIN_SPEED);
-  if (s > static_cast<uint32_t>(MAX_SPEED)) s = static_cast<uint32_t>(MAX_SPEED);
-  const uint32_t baseDuty = static_cast<uint32_t>(MOTOR_BASE_FRAC * static_cast<float>(maxDuty));
-  const uint32_t rangeSpeed = static_cast<uint32_t>(MAX_SPEED - MIN_SPEED);
-  const uint32_t rel = (rangeSpeed == 0) ? 0 : (s - static_cast<uint32_t>(MIN_SPEED));
-  const float frac = (rangeSpeed == 0) ? 0.0f : (static_cast<float>(rel) / static_cast<float>(rangeSpeed));
-  uint32_t duty = baseDuty + static_cast<uint32_t>(frac * static_cast<float>(maxDuty - baseDuty));
-  if (duty > maxDuty) duty = maxDuty;
-  const uint32_t softCap = static_cast<uint32_t>((MAX_SOFT_DUTY_PERCENT / 100.0f) * static_cast<float>(maxDuty));
-  if (duty > softCap) duty = softCap;
-  return duty;
-}
-
-// AUTO drive — immediate duty like the old self-balance firmware: no ramp, no
-// reversal dead-time, so the PID correction lands now.
-void L298NControl::autoDrive(AutoAction action, uint16_t speed) {
-  if (!begun_) return;
-  crashRtcMark("motor-auto");
-  const uint32_t duty = mapAutoSpeedToDuty(speed);
-  pending_ = false;
-  ramping_ = false;
-  switch (action) {
-    case AutoAction::AUTO_FORWARD:
-      applyDirection(Action::FORWARD); applied_ = Action::FORWARD; break;
-    case AutoAction::AUTO_BACKWARD:
-      applyDirection(Action::BACKWARD); applied_ = Action::BACKWARD; break;
-    case AutoAction::AUTO_TURN_LEFT:
-      applyDirection(Action::LEFT); applied_ = Action::LEFT; break;
-    case AutoAction::AUTO_TURN_RIGHT:
-      applyDirection(Action::RIGHT); applied_ = Action::RIGHT; break;
-    default:
-      stopNow(); return;
-  }
-  writeDuty(duty);
-  targetDuty_ = duty;
-  rampFromDuty_ = duty;
 }
 
 void L298NControl::update() {
@@ -368,3 +319,42 @@ void L298NControl::setSpeed(uint16_t speed) {
 }
 
 #endif
+uint32_t L298NControl::mapAutoSpeedToDuty(uint16_t speed) const {
+  const uint32_t maxDuty = (1u << PWM_RESOLUTION) - 1u;
+  uint32_t s = speed;
+  if (s < static_cast<uint32_t>(MIN_SPEED)) s = static_cast<uint32_t>(MIN_SPEED);
+  if (s > static_cast<uint32_t>(MAX_SPEED)) s = static_cast<uint32_t>(MAX_SPEED);
+  const uint32_t baseDuty = static_cast<uint32_t>(MOTOR_BASE_FRAC * static_cast<float>(maxDuty));
+  const uint32_t rangeSpeed = static_cast<uint32_t>(MAX_SPEED - MIN_SPEED);
+  const uint32_t rel = (rangeSpeed == 0) ? 0 : (s - static_cast<uint32_t>(MIN_SPEED));
+  const float frac = (rangeSpeed == 0) ? 0.0f : (static_cast<float>(rel) / static_cast<float>(rangeSpeed));
+  uint32_t duty = baseDuty + static_cast<uint32_t>(frac * static_cast<float>(maxDuty - baseDuty));
+  if (duty > maxDuty) duty = maxDuty;
+  const uint32_t softCap = static_cast<uint32_t>((MAX_SOFT_DUTY_PERCENT / 100.0f) * static_cast<float>(maxDuty));
+  if (duty > softCap) duty = softCap;
+  return duty;
+}
+
+void L298NControl::autoDrive(AutoAction action, uint16_t speed) {
+  if (!begun_) return;
+  crashRtcMark("motor-auto");
+  const uint32_t duty = mapAutoSpeedToDuty(speed);
+  pending_ = false;
+  ramping_ = false;
+  switch (action) {
+    case AutoAction::AUTO_FORWARD:
+      applyDirection(Action::FORWARD); applied_ = Action::FORWARD; break;
+    case AutoAction::AUTO_BACKWARD:
+      applyDirection(Action::BACKWARD); applied_ = Action::BACKWARD; break;
+    case AutoAction::AUTO_TURN_LEFT:
+      applyDirection(Action::LEFT); applied_ = Action::LEFT; break;
+    case AutoAction::AUTO_TURN_RIGHT:
+      applyDirection(Action::RIGHT); applied_ = Action::RIGHT; break;
+    default:
+      stopNow(); return;
+  }
+  writeDuty(duty);
+  targetDuty_ = duty;
+  rampFromDuty_ = duty;
+  lastDuty_ = duty;
+}

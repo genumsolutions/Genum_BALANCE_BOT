@@ -1,7 +1,7 @@
 #pragma once
 
 // =====================================================================
-// Genum_BALANCE_BOT — multimode 2WD1M car firmware (ESP32 + L298N + servo)
+// Genum_2WD1M_CAR — multimode 2WD1M car firmware (ESP32 + L298N + servo)
 // File: ModeManager.h — mode engine: mode registry, single command path
 //       (T-1), failsafe, STATE/CAP=STUB/NACK broadcast, per-mode
 //       availability (LIVE/WIP/CS) + transport-aware drive gate
@@ -89,8 +89,10 @@ public:
   void setComm(CommInterface* newComm);
   void setAuxComm(CommInterface* aux);
   void setExtraInfo(const char* info);
+  void handleIncomingPayload(const char* payload);
   // R-20: real steering servo command path (2WD1M drive/trim/failsafe).
   void commandSteering(int angle) { steeringServo_.driveAngle(angle); }
+  int steeringAngle() const { return steeringServo_.angle(); }
   // 3.0.8: how hard the bridge is about to work (0..255 magnitude as the
   // sender uses it), so the servo can rate-limit itself above the trigger.
   // Called from TwoWD1M::applyDrive() BEFORE the angle is commanded.
@@ -101,6 +103,8 @@ public:
   }
   // 3.0.8: finish any rate-limited steering move; serviced from run().
   void serviceSteering() { steeringServo_.service(); }
+  int16_t getDriveTrim() const { return driveTrim_; }
+  void setDriveTrim(int16_t t);
   static constexpr int TRIM_RANGE = 45;
 
   // v1.0.1 (owner OLED directive 2026-09-28): the dashboard must ALWAYS show
@@ -117,16 +121,16 @@ public:
   void pushLinkInfo();
   void pushTransportToggles();   // U-107: the U-105 toggles drive the OLED rows
   void pushExclusiveMode();      // U-107c: hide connection rows when one link active
+  size_t getStatusText(char* buf, size_t bufLen) const;
   int getSpeed() const;
+  AutoControl* getAutoControl() { return autoControl_; }
   Mode getMode() const;
   const char* getModeString() const;
   bool isConnectedNowPublic() const;
-  void handleIncomingPayload(const char* payload);
-
-  // AUTO mode controller (ported from old Genum_SELF_BALANCE_CAR).
-  AutoControl* getAutoControl() { return autoControl_; }
+  void setNowProvider(NowFn nowFn);
 
   // U-98: Get OLED display for network cycling control
+  OledDisplay* getOledDisplay() const { return oled_; }
 
   // ---- System-command hook (v1.4.0 provisioning) ----
   // Runs BEFORE every other command path. Return true = consumed (never a
@@ -187,6 +191,7 @@ public:
   };
   static const ModeEntry MODE_REGISTRY[MODE_COUNT];
   static const ModeEntry& registryFor(Mode m);
+  static const char* modeToCommandToken(Mode m);
   const char* getModeToken() const;
 
   /** T-19 (W-10): true when the current mode is not LIVE (WIP or CS). */
@@ -232,6 +237,7 @@ private:
   CommInterface* comm_;
   CommInterface* auxComm_;
   OledDisplay* oled_;
+  AutoControl* autoControl_;
 
   Mode currentMode_;
   uint32_t lastCommandTimeMs_;
@@ -312,7 +318,6 @@ private:
   NowFn nowFn_;
 
   // ---- AUTO mode state (ported from old Genum_SELF_BALANCE_CAR) ----
-  AutoControl* autoControl_;
   uint32_t lastBtMs_;
   struct Telemetry {
     bool hasKp; float kp;

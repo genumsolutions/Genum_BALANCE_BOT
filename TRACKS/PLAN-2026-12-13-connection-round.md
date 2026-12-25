@@ -56,7 +56,7 @@ same flash, so a failure names its own cause.
 
 ### Phase 1 — one radio on at a time (reports 1, 4, 5)
 
-Firmware. `Genum_2WD1M_CAR_NEW.ino` `arbitrateLinkOwnership()`,
+Firmware. `Genum_2WD1M_CAR.ino` `arbitrateLinkOwnership()`,
 `WebServerComm.cpp` `suspendAP()/resumeAP()`, `BluetoothComm`.
 
 - Bluetooth owns the link ⇒ Wi-Fi radio OFF (`WiFi.mode(WIFI_OFF)`), not parked.

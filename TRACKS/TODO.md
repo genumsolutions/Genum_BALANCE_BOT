@@ -1,4 +1,63 @@
-# TODO — Genum_2WD1M_CAR_NEW
+# TODO — Genum_2WD1M_CAR
+
+## 2026-12-25 OPEN — Balance Bot link after BT + P-07 backlog
+
+Full notes: `SESSION-2026-12-25-LINK-FIX.md`, `../../organize/docs/AI-HANDOFF-2026-12-25.md`.
+
+- [x] **Device: BT disconnect -> join own hotspot (FW 2.0.2).** PASSED 2026-12-25
+  20:49–20:52 (log `organize/logs/bot-serial-202-live-2026-12-25.log`): BT app
+  disconnect -> BT parked -> `[WIFI] AP station joined` + `[DHCPS] client got IP
+  192.168.245.2` -> app page loaded. FACTORY;RESET was sent after the test;
+  bot restarted clean (saved routers cleared). One capture only; repeat on the
+  router / phone-hotspot path in the P-07 work.
+- [ ] **Phone hotspot end-to-end** — car accepts the phone hotspot as a STA like a
+  router (stored/one-shot credentials); app finishes connect/verify cleanly.
+  Progress 2026-12-25: app flow added in `ConnectivityTab.tsx` (Remote + Pro,
+  byte-identical): Phone Hotspot mode now has Hotspot name/password fields
+  (name remembered in AsyncStorage `genum.conn.hotspot`, password never
+  stored); with Bluetooth linked, Connect sends ROUTERS;ADD + ROUTERS;USE to
+  the car, closes Bluetooth, waits, then dials on the phone network (3 tries,
+  `handleWifiConnect(undefined, "hotspot")`). Bot side needs no change (any
+  SSID is accepted except its own AP). Typecheck + 219 connection tests pass in
+  both apps. NOT device-tested; UI not seen on a phone. Check: phone hotspot
+  must be 2.4 GHz; discovery on Android hotspot depends on NetInfo reporting the
+  phone IP for the /24 sweep.
+- [ ] **App Wi-Fi-use state** — when Wi-Fi is the active link, dim/disable/highlight
+  the other method in Remote + Pro. `ConnectivityTab.tsx` byte-identical in both.
+  No duplicate connect attempts, no stale "connecting" residue.
+  Progress 2026-12-25: tab auto-switches to the live method; live Wi-Fi mode is
+  highlighted from car truth (own AP -> Direct Car AP, phone hotspot -> Phone
+  Hotspot, else Auto-Scan); other mode buttons dimmed + disabled; other method
+  tab dimmed + disabled. Typecheck + 219 connection tests pass in both apps;
+  committed + pushed (Remote `a346bbc`, Pro `5b5441b`); NOT seen on a phone.
+- [ ] **AUTO display** — restore the previous balance-bot AUTO readout in the app
+  and OLED mirror (dropped in the 2.0.0 merge).
+  Progress 2026-12-25: restored in FW `2.0.3` and flashed (boot shows FW
+  2.0.3, AUTO init, defaults); repackaged in `2.0.4` with boot log verified.
+  AUTO registry row LIVE, AUTO command/token parser + CFG; strip, TEL;...
+  telemetry frame in AUTO, ModeManager AUTO frame compose + netInfo_ kept
+  apart, Oled_1_3.cpp AUTO dashboard (Kp/Ki/Kd/OFF/Angle/Speed/OUT),
+  ParamsStore PID/offset persistence restored from HEAD. App OLED mirror needed
+  no change (renders AUTO rows from TEL; and LIVE from CAPS). Gates 0 failures.
+  Device test (OLED readout, app readout, TEL values) pending owner.
+- [x] **OLED mirror + ESP remote** — verify they still work after the 2.0.0 merge.
+  Check 2026-12-25 (code review, no device test): AUTO was broken on both in the
+  2.0.0 merge (no `TEL;` frame, `CFG;`/`PID:`/`CAL:OFFSET`/`GET:PID` ignored,
+  CAPS `AUTO:CS`); fixed in 2.0.3/2.0.4 and flashed. Owner ruling 2026-12-25:
+  ESP_SER and ESP_CLI are retired. Resolved: (1) ESP remote `Genum_REMOTE_ESP32`
+  now has 7 modes matching the cars (`4WD4M, PATH, OBS_US, OBS_IR, MAN, AUTO,
+  2WD1M`), ESP_SER fallback + web-mode dashboard + joystick ESP_SER menu removed,
+  old saved NVS mode migrated (`modeVer`); compiles clean on esp32 core 3.3.11;
+  UNCOMMITTED and NOT flashed (needs USB/OTA); (2) bot `WebPage.h` restored from
+  HEAD: title `Balance Bot`, AUTO panel + `TEL;` parsing; page gate PASS; (3)
+  physical OLED header FW_NAME = "Balance Bot" OK; STATE/WS JSON fields present.
+  Remaining: flash the ESP remote and device-test AUTO on OLED/remote/app.
+- [ ] **Root ecosystem + CI/CD docs** — update root `README.md` / `RESUME.md` /
+  `SESSION_LOG.md` / `prompt/2026-12-25.md` (done 2026-12-25 evening).
+- [ ] **Bot cleanup** — remove stale build/donor leftovers only after owner says:
+  `build_out_1013`, `build_out_1014`, `build_out_1015`, `build_out_fix`, `build_out`,
+  `build`, `TSH`, `flash-2wd.sh`.
+- [ ] **Push bot repo** only after the owner says the 2.0.2 build is stable.
 
 ## 2026-12-05 deferred servo/radio boot sequencing — DEVICE (3.0.8 flashed, rows pending)
 

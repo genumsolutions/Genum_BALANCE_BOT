@@ -12,9 +12,10 @@ set -euo pipefail
 
 PORT="${1:-COM3}"
 SKETCH_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-BUILD="${BUILD:-/c/Users/caspe/AppData/Local/Temp/genum-build}"
-ARDUINO_CLI="${ARDUINO_CLI:-arduino-cli}"
-ESPTOOL="${ESPTOOL:-/c/Users/caspe/AppData/Local/Arduino15/packages/esp32/tools/esptool_py/5.3.1/esptool.exe}"
+BUILD="${BUILD:-/e/Project/Genum_BALANCE_BOT/build_out_fix}"
+ARDUINO_CLI="${ARDUINO_CLI:-/d/ArduinoIDE/Arduino IDE/resources/app/lib/backend/resources/arduino-cli.exe}"
+ESPTOOL="${ESPTOOL:-/d/DevCache/Arduino15/packages/esp32/tools/esptool_py/5.3.1/esptool.exe}"
+export ARDUINO_DATA_DIR="${ARDUINO_DATA_DIR:-/d/DevCache/Arduino15}"
 
 echo "== compile =="
 "$ARDUINO_CLI" compile \

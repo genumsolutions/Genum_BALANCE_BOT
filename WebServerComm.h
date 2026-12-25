@@ -1,7 +1,7 @@
 #pragma once
 
 // =====================================================================
-// Genum_BALANCE_BOT -- multimode 2WD1M car firmware (ESP32 + L298N + servo)
+// Genum_2WD1M_CAR -- multimode 2WD1M car firmware (ESP32 + L298N + servo)
 // File: WebServerComm.h -- WiFi web + WebSocket server transport: command
 //       queue bridge, JSON status broadcast, WIFICFG provisioning
 // Property of GENUM SOLUTIONS PVT. LTD.
@@ -24,7 +24,7 @@
 // scans that blank the softAP beacon, so an unreachable saved router must not
 // be retried forever. Auto-reconnect is OFF (beginStation/rejoinNetwork) and
 // only STA_MAX_RETRIES explicit attempts (spaced WIFI_RETRY_INTERVAL_MS) run;
-// after that the car settles AP-ONLY so BalanceBot_WiFi stays rock-solid for
+// after that the car settles AP-ONLY so 2WD1MCar_WiFi stays rock-solid for
 // phone joins. A later ROUTERS;USE / WIFICFG / mode re-entry starts STA fresh.
 // R-16 (2026-09-18) budget note, REWRITTEN 2026-10-11 (U-98): the budget now
 // covers BOTH the explicit user join (ROUTERS;USE / WIFICFG) AND the boot
@@ -40,7 +40,7 @@
 // channel (`startOwnAP()`'s staSharing branch → apChannel 0, because the STA is
 // turning the rejoin step machine), and every `WiFi.begin()` retry makes the STA
 // scan. So an absent router parked the own hotspot on a MOVING channel for the
-// whole budget: the phone SAW BalanceBot_WiFi and could not complete the join --
+// whole budget: the phone SAW 2WD1MCar_WiFi and could not complete the join --
 // the owner's field report 2026-10-16 ("the phone's wifi doesn't connect to the
 // car's wifi even though the car's own wifi is detected … it only connects once
 // bluetooth is off"), which is exactly the ~STA_MAX_RETRIES × WIFI_RETRY_INTERVAL
@@ -178,11 +178,7 @@
 // to 1 Hz the pass the heap is back over the floor.
 // 49152 = ~6x the 7268 B the status path provably needs (2 x 3584 B JSON +
 // 512 B page chunk), refusing to spend the last kilobytes the run-time needs.
-// Balance Bot: measured free heap with both links offered is ~18.8 kB (and
-// ~16.6 kB with a Wi-Fi client). The 20000 floor deferred every status send and
-// stopped the app reconnect after a disconnect. 12000 still keeps the runtime
-// reserve above the ~14 kB reset zone while letting status go at 1 Hz.
-#define STATUS_HEAP_FLOOR_BYTES 8000ul
+#define STATUS_HEAP_FLOOR_BYTES 20000ul
 // How long a below-floor broadcast may be deferred before one attempt is
 // allowed through anyway. Telemetry can never be silent longer than this, and
 // the gate pins it <= 10000 ms so it can never become an untimed defer.
@@ -224,7 +220,7 @@
 // Under U-129 the app releases the incumbent before starting the target radio;
 // this floor protects against accidental or racing concurrent raises and a
 // target radio start that cannot fit. Lowering it does not fix a handoff.
-#define LINK_ADMISSION_FLOOR_BYTES 16000ul
+#define LINK_ADMISSION_FLOOR_BYTES 32000ul
 // U-129 (owner 2026-11-21 -- "at first boot show both networks open… when one
 // gets connected turn off the other method… both open up once the car is
 // disconnected"): ONE LIVE LINK AT A TIME.
@@ -248,7 +244,7 @@
 // four seconds after the owner had already left. The owner's rule is "both open
 // the moment the car is free", so the hold is now a same-tick debounce only: it
 // absorbs loop churn, not a human-visible pause.
-#define LINK_OWNER_HOLD_MS 2000ul
+#define LINK_OWNER_HOLD_MS 250ul
 // U-121 Phase E (owner 2026-10-23 -- "the heap drops from 109 KB to 15 KB if
 // the Bluetooth is turned on and the WiFi drop after that and the car
 // freezes"): the STA RETRY loop is the churn that eats the last kilobytes.
@@ -261,7 +257,7 @@
 // the BT link goes away) instead of churned. Same cushion as link admission:
 // a join is a standing-cost operation, not a status broadcast. Gate rule
 // `sta-retry-heap` pins floor >= LINK_ADMISSION_FLOOR_BYTES and the defer.
-#define STA_RETRY_HEAP_FLOOR_BYTES 16000ul
+#define STA_RETRY_HEAP_FLOOR_BYTES 32000ul
 // U-121 Phase E2 (owner 2026-10-23 -- "the car resets again and again whenever
 // i try to connect the wifi from the app"): the SAME floor now gates the two
 // step machines an EXPLICIT connect runs through -- advanceRejoinStep() (mode
@@ -295,9 +291,13 @@
 // costs ~104 kB and the own softAP ~58 kB, so with both radios up the car runs
 // at ~20 kB free - the Wi-Fi driver cannot work there ("failed to post wifi
 // task" -> LoadProhibited panic). Below this floor NO Wi-Fi API call is made
-// (beacon stays up, needs no heap). A phone on the hotspot overrides at once
+// (beacon stays up, needs no heap). Freeze enters below the floor, resumes
+// above resume OR after park hold. A phone on the hotspot overrides at once
 // and stays up while present.
 #define WIFI_API_HEAP_FLOOR_BYTES 29000ul
+#define WIFI_API_HEAP_RESUME_BYTES 30000ul
+#define WIFI_API_PARK_MIN_MS 5000ul
+#define WIFI_API_PARK_MAX_MS 60000ul
 
 // The root-page send loop: this many CONSECUTIVE zero-byte writes (one retry
 // gap each) ends the transfer for THIS pass. A client that moves resets the
@@ -329,7 +329,7 @@
 // Max 6 routers (ssid ≤32 / pass ≤64, no ';' in either -- split-rule parity
 // with WIFICFG). Names sync OUT only; passwords never leave the car's NVS.
 // T-62 (round-9): ROUTERS;CLEAR wipes the whole user registry + stored pair.
-// T-66 (round-9): the car's OWN network (WIFI_AP_NAME = BalanceBot_WiFi) is a
+// T-66 (round-9): the car's OWN network (WIFI_AP_NAME = 2WD1MCar_WiFi) is a
 // protected virtual entry -- always FIRST in ROUTERS/NETW/JSON lists while in
 // webserver mode, never stored, never deletable; DEL/CLEAR refuse it and
 // USE on it reverts the car to its own AP as the default network.
@@ -429,6 +429,10 @@ public:
 
   bool apStationPresent();
 
+  void parkServingForBt();
+  void restoreServingAfterBt();
+
+  bool servingParked() const { return servingParked_; }
   // P4 (2026-10-17): heap guard for an accidental/concurrent second transport.
   // The normal U-129 app flow closes the incumbent before raising the target.
   // Returns false and latches the refusal when the heap cannot carry both.
@@ -446,6 +450,10 @@ public:
   void clearLinkCapRefusal() { linkCapRefused_ = false; }
 
   // ---- U-129: exclusive link ownership (owner 2026-11-21) ----
+  // Is the own AP parked right now because Bluetooth owns the link? While true,
+  // the beacon is deliberately down (the Wi-Fi TRANSPORT is still enabled -- the
+  // owner's setting never changed) and handle() must not re-create it.
+  bool apSuspended() const { return apSuspended_; }
   // Park the own AP + page server so Bluetooth has the heap to itself. NOT a
   // transport stop: no setting is persisted, the persisted page_off choice is
   // untouched, and resumeAP() brings the same beacon back. Does nothing if the
@@ -461,21 +469,6 @@ public:
   // setting is never changed by either.
   void radioOffForBt();
   void radioOnAfterBt();
-  // Deferred rejoin support: suppress the automatic router rejoin during a
-  // single radioOnAfterBt() call (used on a Wi-Fi drop so Bluetooth can come
-  // up immediately). hasStoredWifi() lets the caller decide whether a rejoin
-  // is owed at all.
-  void setRejoinSuppressed(bool v) { rejoinSuppressed_ = v; }
-  bool hasStoredWifi() const { return hasStoredWifi_; }
-  // 2026-12-22 (owner): a SAVED router is not the same thing as the network the
-  // car is meant to be on. hasStoredWifi() only says a router pair sits in NVS;
-  // routerWanted() says the car is actually wanted on that router (an explicit
-  // ROUTERS;USE / WIFICFG save / boot auto-join). The car rests on its own
-  // hotspot with a stored router present, so a link drop or a Bluetooth session
-  // must NOT send it hopping to that router by itself.
-  bool routerWanted() const { return routerWanted_; }
-  // Clear every owed/queued join (own hotspot is the active network again).
-  void resetJoinState();
   bool radioDown() const { return radioDown_; }
   // 3.0.4 boot fallback: re-prove and re-open the own hotspot if the normal
   // beginAlwaysOn/startOwnAP pass leaves no live AP interface.
@@ -635,7 +628,7 @@ public:
   // CORRECTION (2026-10-10, owner: "the car is not connected through its own
   // hotspot for the phone after some period of time"). A client count alone
   // cannot say WHICH side of the car a client arrived on, so a phone sitting on
-  // BalanceBot_WiFi counted as a reason to PARK BalanceBot_WiFi - roughly 20 s after it
+  // 2WD1MCar_WiFi counted as a reason to PARK 2WD1MCar_WiFi - roughly 20 s after it
   // opened the page the car dropped the very link it was being driven over. A
   // client on the AP is proof the beacon is REQUIRED, never that it is spare.
   // U-105 (1.3.5): parking was REMOVED entirely (owner ruled the power-save
@@ -746,7 +739,7 @@ void advanceRejoinStep();
   // in the give-up path, which restores the own hotspot (up the whole time).
   unsigned long staTimeoutMs_;
   uint8_t staRetryCap_;
-  // R-12: the AP fallback broadcast id (BalanceBot_WiFi, T-56) once started;
+  // R-12: the AP fallback broadcast id (2WD1MCar_WiFi, T-56) once started;
   // empty before.
   const char* apBroadcastId() const { return apName_.length() > 0 ? apName_.c_str() : ""; }
   // R-13 (owner matrix 2026-09-15): the car's current reachable IP -- the
@@ -804,6 +797,7 @@ void advanceRejoinStep();
   // The epoch stamped on the last config write (0 = never stamped).
   uint32_t configEpoch() const { return configEpoch_; }
 
+  bool isRunning() const;
   // v1.0.1 (owner OLED directive 2026-09-28): differentiated link truth for
   // the dashboard's Link/Type rows. hasWsClients() = a controller is linked
   // over the WebSocket (the ACTIVE control path); isStaJoined() = the STA
@@ -834,7 +828,7 @@ void advanceRejoinStep();
   void refreshExtraInfo();
 
   // ---- U-74: mDNS advertisement --------------------------
-  // The car advertises itself as `balance-bot.local` on whatever network it is
+  // The car advertises itself as `genum-car.local` on whatever network it is
   // on, re-publishing on every network change. This exists because of a
   // STRUCTURAL consequence of AP_STA, not a UI bug: the softAP and the STA
   // share one radio and therefore one channel, so when the car joins a router
@@ -849,7 +843,7 @@ void advanceRejoinStep();
   // a new APK. The advertisement is therefore the prerequisite half; the
   // resolver is queued behind that APK (see the app ledger). Until then the
   // phone can still reach the car by the address the OLED shows.
-  static constexpr const char* MDNS_HOSTNAME = "balance-bot";
+  static constexpr const char* MDNS_HOSTNAME = "genum-car";
   void startMdns();
   void stopMdns();
   bool mdnsRunning_;
@@ -905,11 +899,6 @@ private:
   // while WiFi still reports WL_CONNECTED to the OLD network.
   bool connectingPending_;
   bool pendingRejoin_;
-  bool rejoinSuppressed_ = false;
-  // True only while the car is meant to be on the stored router (see
-  // routerWanted()). Set by rejoinNetwork(), cleared when the car settles on
-  // its own hotspot (resetJoinState / give-up).
-  bool routerWanted_ = false;
   bool rejoinFromRouter_ = false;
   uint32_t lastLinkUpMs_ = 0;
   // U-95 Phase 2 (retry split): the retry's WiFi.disconnect() and
@@ -1041,6 +1030,12 @@ private:
   // owns the link). Distinct from !apRunning_ ("not up yet / failed"): the
   // handle() retry ignores a suspended AP by design.
   bool apSuspended_ = false;
+  // U-129: the own AP is parked while the sibling transport (Bluetooth) owns the link.
+  // Only linkCapCode() reads it; servingParked_ controls whether the HTTP/WS
+  // stack is active while Bluetooth is live.
+  bool servingParked_ = false;
+  // U-129: millis() when serving was last parked (see WIFI_API_PARK_MIN_MS).
+  unsigned long servingParkedAtMs_ = 0;
   // U-129: the OTHER transport (Bluetooth) is parked by the same arbitration.
   // Only linkCapCode() reads it.
   bool otherLinkParked_ = false;
@@ -1130,7 +1125,7 @@ private:
   bool bootScanArmed_ = false;
   bool bootScanKicked_ = false;
   unsigned long bootScanWaitMs_ = 0;
-  // AP fallback broadcast id ("BalanceBot_WiFi", T-56), shown on the OLED and
+  // AP fallback broadcast id ("2WD1MCar_WiFi", T-56), shown on the OLED and
   // in the status JSON ("ap") so the app/website can display it.
   String apName_;
 
@@ -1139,7 +1134,7 @@ private:
 
   void updateExtraInfo();
 
-  // T-65 (round-9) + v2: bring the car's own hotspot (BalanceBot_WiFi) up and
+  // T-65 (round-9) + v2: bring the car's own hotspot (2WD1MCar_WiFi) up and
   // keep apRunning_/apName_ consistent. Idempotent; retried by handle() on a
   // softAP failure (FIN-40/D1) -- the AP is up for the WHOLE uptime in v2.
   void startOwnAP();
