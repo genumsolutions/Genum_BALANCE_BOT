@@ -682,7 +682,8 @@ const bool BT_STA_FROM_BT_ACTIVE_FREEZE_QUESTION = false;
 
 // ===== Motor / servo / trim pins =====
 
-constexpr int SERVO_PIN = 27;
+// Balance Bot hardware follows the old self-balance pin list: no steering servo.
+constexpr int SERVO_PIN = -1;
 
 constexpr int SERVO_CENTER_SNAP_DEG = 2;
 

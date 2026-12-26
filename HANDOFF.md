@@ -231,3 +231,28 @@ recipe (same as the 2WD1M repo):
   `e20b991c…f7ee6`, 1,944,768 B). NOT flashed: COM port absent.
 - Flash app-only at `0x10000`, MAC `3c:e9:0e:41:d8:fc`. Do not use the merged bin.
 - Details + device checks: `TRACKS/SESSION-2026-12-24-FIXES.md`.
+
+## 2026-12-26 — clean flash FW 2.0.4 on COM5 (owner: flash + clear all data + defaults)
+
+- Full flash on COM5, MAC `3c:e9:0e:41:d8:fc`: `erase_flash`, then write
+  bootloader `0x1000`, partitions `0x8000`, boot_app0 `0xe000`, app `0x10000`
+  (`dio`, `80m`, 4MB). All four verified (`Hash of data verified`).
+  App bin `build_out_2000/Genum_BALANCE_BOT.ino.bin` 1,872,288 B,
+  sha256 `a50ef14be947acd367f51c8967b5ae8d2f0198f3c6ae63a732f441eaefd397da`.
+- Source fix before the flash: the 2.0.4 sync had set `SERVO_PIN = 27` and
+  dropped the no-servo guard. Restored `SERVO_PIN = -1` in `Config.h` and
+  `if constexpr (SERVO_PIN < 0) return false;` in `SteeringServo::begin()`
+  (this hardware has no steering servo). Both files are modified in the
+  working tree, NOT committed.
+- Gates: firmware contract 0 failures, web page JS 13 PASS.
+- Boot log `organize/logs/bot-boot-204-clean-2026-12-26.log`:
+  `FW_VERSION=2.0.4`, `MPU6050 init: OK`, no `[SERVO]` line,
+  `No boot state found; keeping defaults (2WD1M / MIN_SPEED)`,
+  `no saved router found - staying on own hotspot`,
+  `No saved AUTO params; using defaults`, own AP `BalanceBot_WiFi`
+  (192.168.245.1), Bluetooth `Balance Bot` up, crash=0.
+  One boot line `E (533) task_wdt: esp_task_wdt_reset(707): task not found`
+  (an early watchdog feed before the task is subscribed; pre-existing in 2.0.4
+  source, no effect seen after boot).
+- Device data now fresh: no saved Wi-Fi/router, no saved mode/speed, no saved
+  AUTO PID, counters restarted.
