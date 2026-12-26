@@ -47,7 +47,7 @@
 // 2026-12-25: DHCP-server state trace for the own-hotspot "associates then
 // leaves" case after a Bluetooth session (same trace as 1.0.13-1.0.15).
 #define BOT_DHCP_TRACE 1
-#define FW_VERSION "2.0.4"  // Balance Bot (2WD1M car base + auto mode + AUTO web panel restored)
+#define FW_VERSION "2.0.5"  // Balance Bot (2WD1M car base + auto mode + AUTO web panel restored)
 #define FW_VENDOR  "GENUM SOLUTIONS PVT. LTD."
 // U-132 (2026-11-23): the canonical project id on the wire. The app groups
 // devices by this id, never by a name: `FW_NAME`/`BT_SPP_NAME` are free text and
