@@ -1,7 +1,6 @@
 // AutoControl.cpp (Updated to use centralized Config.h constants)
 #include "AutoControl.h"
 #include "ParamsStore.h"
-#include "TeleLog.h"
 #include "Config.h"
 #include <math.h>
 #include <Wire.h>
@@ -386,8 +385,6 @@ void AutoControl::run() {
                   static_cast<unsigned>(ESP.getFreeHeap()));
     lastAutoPrint = now;
   }
-
-  tele_push(tiltAngleDeg_, lastOut_, (float)corrSpeed);
 
   persistParamsIfDue(millis());
   esp_task_wdt_reset();

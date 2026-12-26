@@ -1,6 +1,6 @@
 // =====================================================================
-// Genum_2WD1M_CAR — multimode 2WD1M car firmware (ESP32 + L298N + servo)
-// File: Genum_2WD1M_CAR.ino — entry point: boot, boot splash, watchdog,
+// Genum_BALANCE_BOT — self-balancing bot firmware (ESP32 + L298N, no servo)
+// File: Genum_BALANCE_BOT.ino — entry point: boot, boot splash, watchdog,
 //       drive-mode wiring + transport enforcement (always-on web + SPP)
 // Property of GENUM SOLUTIONS PVT. LTD.
 // =====================================================================
@@ -18,7 +18,6 @@
 #include <Wire.h>
 #include "esp_task_wdt.h"
 #include <esp_system.h>  // U-70: esp_reset_reason(). U-96's brownout register write was removed — the threshold is Kconfig-baked and not settable from a sketch (see setup()).
-#include <Preferences.h>  // U-79: last-used transport persistence
 
 // U-79: Transport power arbitration mutex definition (matches extern in Config.h)
 portMUX_TYPE transportPowerMux = portMUX_INITIALIZER_UNLOCKED;
@@ -110,26 +109,12 @@ void setup() {
   Serial.begin(115200);
   delay(50);
 
-  // One-shot clean slate for this release: erase everything the car stored
-  // (routers, toggles, mode/speed, page state, counters) so the first boot of
-  // 3.0.12 starts from defaults. The mark lives in its own namespace, so this
-  // runs ONCE and FACTORY;RESET does not trigger it again.
-  {
-    Preferences meta;
-    if (meta.begin("botmeta", false)) {
-      constexpr uint32_t CLEAN_SLATE_MARK = 0x2000u;
-      if (meta.getUInt("clean_slate", 0) != CLEAN_SLATE_MARK) {
-        Preferences cfg;
-        if (cfg.begin("botcfg", false)) {
-          cfg.clear();
-          cfg.end();
-        }
-        meta.putUInt("clean_slate", CLEAN_SLATE_MARK);
-        Serial.println("[BOOT] release clean slate: stored car data erased");
-      }
-      meta.end();
-    }
-  }
+  // Invariant 19 (owner ruling): a firmware version change NEVER erases the
+  // saved routers, the stored pair or the settings. The old one-shot clean
+  // slate block was tied to a version mark, so every mark/version bump wiped
+  // botcfg on first boot - the router memory lost on restart. FACTORY;RESET
+  // is the only wipe; markFirmwareVersion() only records the version.
+  // (The 2.0.4 sync re-introduced the block; removed again 2026-12-26.)
 
   // U-95 / F-79: say WHY the car is booting, and REMEMBER it.
   // This block used to be a switch that printed a reset reason to the serial
@@ -927,7 +912,8 @@ void loop() {
 
   if (ESP.getFreeHeap() < HEAP_CRITICAL_BYTES) {
     static uint32_t lastHeapStopMs = 0;
-    Serial.printf("[EMERGENCY] Low heap %d — stopping motors\n", ESP.getFreeHeap());
+    Serial.printf("[EMERGENCY] Low heap %u — stopping motors\n",
+                  static_cast<unsigned>(ESP.getFreeHeap()));
     motor.drive(Action::STOP, 0);
     if (millis() - lastHeapStopMs >= 250) {
       lastHeapStopMs = millis();

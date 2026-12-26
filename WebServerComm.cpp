@@ -1,5 +1,5 @@
 // =====================================================================
-// Genum_2WD1M_CAR — multimode 2WD1M car firmware (ESP32 + L298N + servo)
+// Genum_BALANCE_BOT — self-balancing bot firmware (ESP32 + L298N, no servo)
 // File: WebServerComm.cpp — web + WebSocket server transport: command
 //       queue bridge, JSON status broadcast, WIFICFG provisioning
 // Property of GENUM SOLUTIONS PVT. LTD.
@@ -74,13 +74,16 @@ void WebServerComm::boardIdHex(char* out, size_t outLen) {
 }
 
 WebServerComm::WebServerComm()
-  : cmdHead(0), cmdTail(0), cmdCount(0), readPos(0),
-  connectingPending_(false), pendingRejoin_(false), retryBeginPending_(false), rejoinFromRouter_(false), connectStartMs_(0), lastWifiRetryMs_(0),
+  // Initializer order follows the declaration order in WebServerComm.h.
+  : staConnectedAtMs_(0), rejoinStep_(REJOIN_STEP_IDLE), modeWaitStartMs_(0),
+  modeDropAttempts_(0), staTimeoutMs_(WIFI_STA_TIMEOUT_MS), staRetryCap_(STA_MAX_RETRIES),
+  mdnsRunning_(false), cmdHead(0), cmdTail(0), cmdCount(0), readPos(0),
+  connectingPending_(false), pendingRejoin_(false), rejoinFromRouter_(false),
+  retryBeginPending_(false), connectStartMs_(0), lastWifiRetryMs_(0),
   staRetryCount_(0), staGiveUpLogged_(false), lastApRetryMs_(0),
-  mdnsRunning_(false), rejoinStep_(REJOIN_STEP_IDLE), modeWaitStartMs_(0), modeDropAttempts_(0), staConnectedAtMs_(0), staTimeoutMs_(WIFI_STA_TIMEOUT_MS), staRetryCap_(STA_MAX_RETRIES),
-  scanPending_(false), scanBusy_(false), scanStartMs_(0), scanWaitMs_(0), scanCount_(0),
-    serverRunning(false), startedAsAP(false), apRunning_(false), apTxPowerLow_(false),
-    modeManager(nullptr), pendingModeAtMs(0)
+  serverRunning(false), startedAsAP(false), apRunning_(false), apTxPowerLow_(false),
+  modeManager(nullptr), scanPending_(false), scanBusy_(false), scanStartMs_(0),
+  scanWaitMs_(0), scanCount_(0), pendingModeAtMs(0)
 {
   for (size_t i = 0; i < CMD_QUEUE_LEN; ++i) cmdQueue[i][0] = '\0';
   pendingModeBuf[0] = '\0';
@@ -840,7 +843,8 @@ bool WebServerComm::handleRouterCommand(const char* cmd) {
   char reply[160] = "";
   const char* rest = cmd + 7;
 
-  if (rest[0] == '\0' || rest[0] == ';' && (rest[1] == '\0' || strncasecmp(rest, ";LIST", 5) == 0)) {
+  if (rest[0] == '\0' ||
+      (rest[0] == ';' && (rest[1] == '\0' || strncasecmp(rest, ";LIST", 5) == 0))) {
     // ROUTERS / ROUTERS;LIST — names only, never passwords. T-66: the car's
     // OWN network leads the list first while in webserver mode (protected).
     strcpy(reply, "ROUTERS");
@@ -3167,7 +3171,7 @@ int WebServerComm::peek() {
 // threw it away. It is the reason the owner's report was "the new home router
 // is not there".
 //
-// `comm_` IS this object (`Genum_2WD1M_CAR.ino:190` -> `setComm(&webServerComm)`),
+// `comm_` IS this object (setup() -> `setComm(&webServerComm)`),
 // and every text line ModeManager produces goes through here:
 //   ModeManager.cpp:535  STATE;...;REPLY=<the router/wifi answer>
 //   ModeManager.cpp:545  CAPS;...        (the availability map)

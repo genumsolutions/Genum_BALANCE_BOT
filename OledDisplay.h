@@ -1,7 +1,7 @@
 #pragma once
 
 // =====================================================================
-// Genum_2WD1M_CAR — multimode 2WD1M car firmware (ESP32 + L298N + servo)
+// Genum_BALANCE_BOT — self-balancing bot firmware (ESP32 + L298N, no servo)
 // File: OledDisplay.h — SH1106 1.3" status screen driver (Oled_1_3)
 // Property of GENUM SOLUTIONS PVT. LTD.
 // =====================================================================

@@ -1,7 +1,7 @@
 #pragma once
 
 // =====================================================================
-// Genum_2WD1M_CAR — multimode 2WD1M car firmware (ESP32 + L298N + servo)
+// Genum_BALANCE_BOT — self-balancing bot firmware (ESP32 + L298N, no servo)
 // File: ModeManager.h — mode engine: mode registry, single command path
 //       (T-1), failsafe, STATE/CAP=STUB/NACK broadcast, per-mode
 //       availability (LIVE/WIP/CS) + transport-aware drive gate
